@@ -28,7 +28,7 @@ import com.vocabr.core.render.RPhoneme
 class PianoRollView(context: Context, val ctl: EditorController, val vp: Viewport) : View(context) {
     enum class Tool { PEN, SELECT, PAN }
     var tool = Tool.PEN
-    var quantize = 120
+    var quantize = 240
     var showPitch = true
 
     var onEditLyric: ((Note) -> Unit)? = null
@@ -49,6 +49,7 @@ class PianoRollView(context: Context, val ctl: EditorController, val vp: Viewpor
 
     init {
         vp.keyH = 30 * d
+        vp.tickPerPx = 8f / d
         vp.scrollY = (Viewport.MAX_TONE - 76) * vp.keyH
         vp.listeners.add { invalidate() }
         isFocusable = true
@@ -385,7 +386,7 @@ class PianoRollView(context: Context, val ctl: EditorController, val vp: Viewpor
         if (tick < 0) return Mode.PAN
         val tone = toneAt(y).coerceIn(Viewport.MIN_TONE, Viewport.MAX_TONE)
         ctl.beginEdit(); editStarted = true
-        val len = if (quantize <= 1) 240 else maxOf(quantize, 120)
+        val len = if (quantize <= 1) 480 else maxOf(quantize, 480)
         val prevLyric = com.vocabr.app.AppState.get(context).defaultLyric
         val note = ctl.project.addNote(tick, len, tone, prevLyric)
         target = note

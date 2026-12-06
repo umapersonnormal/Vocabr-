@@ -1,0 +1,94 @@
+# Vocabr — sintetizador vocal UTAU para Android
+
+Vocabr é um sintetizador vocal concatenativo compatível com voicebanks UTAU (CV / VCV / CVVC / ARPAsing),
+inspirado no [OpenUtau](https://github.com/openutau/OpenUtau), com interface própria pensada para toque.
+O aplicativo usa os samples reais do voicebank: lê o `oto.ini`, escolhe os aliases com phonemizers portados
+do OpenUtau, muda o pitch/duração de cada sample (resampler PSOLA) e une os trechos com crossfade (wavtool).
+
+## Estrutura
+
+| Módulo | Conteúdo |
+|---|---|
+| `core/` (Kotlin/JVM, sem dependência de Android) | todo o motor: voicebanks, phonemizers, resampler, wavtool, renderizador, projetos |
+| `core/.../voicebank` | **VoicebankManager / OtoParser**: `VoicebankLoader` (character.txt, character.yaml, prefix.map, oto.ini recursivo, `#Charset:`, Shift_JIS/UTF-8, wav ausente, NFD), `ZipArchive` (nomes Shift_JIS), `VoicebankInstaller` (ZIP com `install.txt`, pastas), `Voicebank.tryGetMappedOto` (subbanks por cor e faixa de pitch) |
+| `core/.../phonemizer` | **Phonemizer**: API, `PhonemizerRunner`, JA CV, JA VCV, JA CVVC, EN Arpasing (CMUdict), Default, detector do sistema fonético |
+| `core/.../audio` | **Resampler / AudioEngine**: `WavIO` (8/16/24/32-bit, float; escrita 16/24-bit), `Resample` (44.1↔48 kHz), `.frq` UTAU, YIN, `SampleBank` (cache LRU sob demanda), `PsolaResampler` |
+| `core/.../render` | **Renderer / Wavtool**: `RenderPlanner` (timing de fonemas), `RenderEngine` (curva de pitch, itens do resampler, caches por item e por frase, mix), `Wavtool` |
+| `core/.../project` | **ProjectManager**: modelo, formato `.vocabr` (JSON), importação UST, USTX e MIDI |
+| `app/` (Android, Kotlin, framework puro) | **UserInterface / PianoRoll**: tela inicial, biblioteca de vozes, editor (piano roll por toque, faixa de curvas, painel de propriedades, editor de fonemas), reprodução (AudioTrack), configurações |
+| `buildSrc/` | empacotamento do APK sem Android Gradle Plugin (manifesto binário, resources.arsc, assinatura apksig v2) |
+| `testing/androidx-test-monitor` | build local (só para testes) do androidx.test:monitor exigido pelo Robolectric |
+
+## Componentes reutilizados do OpenUtau (MIT, Copyright (c) 2014 StAkira e colaboradores)
+
+Portados para Kotlin a partir do código-fonte (não apenas da documentação):
+
+- `Classic/VoicebankLoader.cs`, `Classic/VoiceBank.cs`, `Classic/ClassicSinger.cs` (leitura e mapeamento de aliases/subbanks);
+- `Api/Phonemizer.cs`, `Api/PhonemizerRunner.cs` (agrupamento de notas, vizinhos, *end pushback*);
+- `Plugin.Builtin/JapaneseVCVPhonemizer.cs` (JA VCV), `JapaneseCVVCPhonemizer.cs` (JA CVVC),
+  `ArpasingPhonemizer.cs` + `PhonemeBasedPhonemizer.cs` + `LatinDiphonePhonemizer.cs` (EN ARPA), `DefaultPhonemizer.cs`;
+- `Ustx/UPhoneme.cs` (duração, preutterance/overlap automáticos, envelope de crossfade);
+- `Classic/ResamplerItem.cs` (offset puxado, *skip over*, duração requerida, amostragem do pitch);
+- `Render/Worldline.cs` (regras de esticamento consoante/vogal e ganho automático "P");
+- `Render/RenderPhrase.cs` (curva de pitch: notas, vibrato, pontos de pitch, PITD), `Ustx/UNote.cs` (vibrato);
+- `Classic/SharpWavtool.cs` (concatenação, envelopes e alinhamento de fase "convergence");
+- dicionário CMUdict usado pelo `ArpabetG2p` (`G2p/Data/g2p-arpabet.zip`, licença BSD da CMU);
+- fixtures de teste `OpenUtau.Test/Files/{ja_cv,ja_vcv,ja_cvvc,en_arpa}` (apenas oto.ini/character, sem áudio) e os casos de
+  `JaVcvTest`, `JaCvvcTest`, `EnArpaTest` — os testes portados produzem exatamente os aliases esperados pelo OpenUtau.
+
+O OpenUtau não tem uma classe "JA CV": bancos CV são cantados com o Default ou com o JA VCV, que cai do `"a か"` para `"か"`.
+O `JapaneseCVPhonemizer` torna esse comportamento explícito (`"- CV"` no início de frase, `"* V"` para vogal após vogal,
+quando o banco tem esse alias, como o Kasane Teto 単独音).
+
+## Motor de síntese
+
+1. notas → `PhonemizerRunner` (+ conversão romaji→kana para phonemizers JA quando o banco não tem o alias romaji);
+2. fonemas → aliases → `oto.ini` (offset, consonant, cutoff, preutterance, overlap) → `RenderPlanner` ajusta
+   preutter/overlap como o OpenUtau e cria o envelope de crossfade;
+3. frases (sequências sem pausa) → curva de pitch a cada 5 ticks (portamento automático 80/-40, vibrato, PITD);
+4. `PsolaResampler`: a região fixa (consoante) é escalada pela velocity, o restante é esticado até a duração pedida
+   (nunca comprimido), o pitch segue a curva com TD-PSOLA sincronizado às marcas de pitch do sample (f0 do `.frq`
+   do banco ou YIN) — o timbre/formantes é preservado, não é simples mudança de velocidade. Suporta modulação,
+   gênero (formantes), respiração, volume e normalização automática;
+5. `Wavtool`: posiciona cada segmento em `posição − preutterance`, aplica o envelope, soma as sobreposições e
+   alinha a fase da fundamental entre segmentos;
+6. mix das frases com curva de dinâmica (DYN) e volume; exportação WAV PCM 16/24-bit, 44.1/48 kHz.
+
+Caches: análise de cada WAV (LRU por memória, f0 do YIN persistido no cache do app), saída de cada item do resampler
+e de cada frase (hash dos parâmetros) — editar uma nota re-renderiza só a frase afetada.
+
+## Build
+
+Pré-requisitos: JDK 21, Gradle 8.14, `git`, `curl`.
+
+```bash
+tools/fetch-build-tools.sh          # android.jar (API 34) e r8lib.jar (D8 oficial do Google)
+LC_ALL=C.UTF-8 gradle :core:test    # testes do motor
+LC_ALL=C.UTF-8 gradle :app:assembleApk
+# APK: app/build/outputs/apk/vocabr-0.1.0.apk
+tools/fetch-test-deps.sh && LC_ALL=C.UTF-8 gradle :app:test   # testes de UI com Robolectric
+```
+
+Por que sem Android Gradle Plugin: no ambiente de desenvolvimento o host de download do Android SDK/Google Maven
+estava bloqueado. O APK é montado por `buildSrc/ApkPackager.kt`: Kotlin compilado contra `android.jar`, D8 oficial,
+`AndroidManifest.xml` binário e `resources.arsc` gerados por código próprio, alinhamento de entradas *stored* e
+assinatura APK v2 com `apksig` (Maven Central). A chave de assinatura é criada em `~/.vocabr/vocabr-signing.p12`
+(ou `-Pvocabr.keystore=... -Pvocabr.keystorePassword=...`).
+
+Teste ponta a ponta com um voicebank real (não incluído no repositório):
+`VOCABR_REAL_VOICEBANK_ZIP=/caminho/banco.zip LC_ALL=C.UTF-8 gradle :core:test` — importa o ZIP, detecta o sistema
+fonético, canta uma melodia, confere o pitch de cada nota e grava `core/build/real-voicebank-e2e.wav`.
+
+## Limitações conhecidas (versão 0.1.0)
+
+- Resampler: PSOLA no domínio do tempo. Não há vocoder WORLD/worldline nem resamplers externos (`.exe`) do UTAU;
+  flags de resampler além de gênero/respiração/volume/peak não são interpretadas.
+- Phonemizers implementados: JA CV, JA VCV, JA CVVC, EN Arpasing e Default. O "JA VCV & CVVC" (presamp.ini),
+  os demais idiomas do OpenUtau, DiffSinger/ENUNU/Voicevox não foram portados. Palavras inglesas fora do CMUdict
+  não são previstas (o OpenUtau usa um modelo ONNX) — use a dica fonética.
+- Uma trilha por projeto; sem mudança de andamento no meio da música (o motor suporta, a UI não).
+- Mod+ (`.frq` aplicado à curva de pitch), curvas de tensão/voicing e expressões personalizadas não implementadas.
+- Importação USTX lê andamento inicial, compasso, notas, vibrato, pontos de pitch e overrides da primeira trilha.
+- O APK não foi executado em um aparelho/emulador real neste ambiente (sem imagens do emulador); a UI foi
+  exercitada com Robolectric (framework Android real na JVM) e o APK foi validado estruturalmente.
+- Voicebanks de terceiros não são distribuídos; o banco usado na validação (Kasane Teto 単独音) proíbe redistribuição.

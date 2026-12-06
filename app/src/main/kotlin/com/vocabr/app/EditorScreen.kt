@@ -182,8 +182,13 @@ class EditorScreen(val act: MainActivity, val ctl: EditorController) : EditorCon
                 timeView = Ui.text(c, "1.1  0:00.0", 13f, Theme.text2).apply { setPadding(dp(8f), 0, dp(8f), 0); typeface = android.graphics.Typeface.MONOSPACE }
                 addView(timeView)
                 bpmChip = Ui.chip(c, "") { editTempo() }; addView(bpmChip)
-                addView(ImageView(c).apply { setImageDrawable(IconDrawable(Icon.WAVE, Theme.text2, dp(18f))); setPadding(dp(8f), 0, dp(2f), 0) })
+                addView(ImageView(c).apply {
+                    setImageDrawable(IconDrawable(Icon.WAVE, Theme.text2, dp(20f))); setPadding(dp(8f), dp(8f), dp(6f), dp(8f))
+                    contentDescription = t("volume")
+                    setOnClickListener { volumeDialog() }
+                })
                 addView(SeekBar(c).apply {
+                    visibility = if (c.resources.configuration.screenWidthDp >= 600) View.VISIBLE else View.GONE
                     max = 100; progress = ((ctl.project.trackVolume + 24) / 30 * 100).toInt().coerceIn(0, 100)
                     progressTintList = android.content.res.ColorStateList.valueOf(Theme.accent); thumbTintList = progressTintList
                     setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -193,6 +198,7 @@ class EditorScreen(val act: MainActivity, val ctl: EditorController) : EditorCon
                     })
                     progress = (ctl.player.volume * 100).toInt()
                 }, Ui.lp(0, Ui.WRAP, 1f))
+                addView(View(c), Ui.lp(0, 1, if (c.resources.configuration.screenWidthDp >= 600) 0f else 1f))
                 statusView = Ui.text(c, "", 12f, Theme.text2).apply {
                     setPadding(dp(10f), dp(4f), dp(10f), dp(4f)); background = Theme.rounded(Theme.panel2, Theme.dp(c, 12f))
                     setSingleLine(true); maxWidth = dp(150f); ellipsize = android.text.TextUtils.TruncateAt.END
@@ -347,6 +353,13 @@ class EditorScreen(val act: MainActivity, val ctl: EditorController) : EditorCon
             val u = unit.text.toString().toIntOrNull()?.takeIf { it in listOf(1, 2, 4, 8, 16) } ?: ctl.project.beatUnit
             if (b != ctl.project.beatPerBar || u != ctl.project.beatUnit) ctl.setMeter(b, u)
         }.setNegativeButton(t("cancel"), null).show()
+    }
+
+    private fun volumeDialog() {
+        val box = Ui.vertical(c, Ui.dp(c, 20f))
+        box.addView(Ui.slider(c, t("volume") + " (%)", 0.0, 100.0, ctl.player.volume * 100.0, 1.0, onChange = { v -> ctl.player.setTrackVolume((v / 100).toFloat()) }))
+        box.addView(Ui.slider(c, t("volume") + " (dB, mix)", -24.0, 6.0, ctl.project.trackVolume, 0.5, { "%.1f dB".format(it) }, onChange = { v -> ctl.project.trackVolume = v }, onCommit = { ctl.beginEdit(); ctl.commit() }))
+        Ui.dialog(c).setTitle(t("volume")).setView(box).setPositiveButton(t("ok"), null).show()
     }
 
     private fun saveProject() {

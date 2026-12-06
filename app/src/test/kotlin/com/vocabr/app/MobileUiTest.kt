@@ -70,7 +70,7 @@ class MobileUiTest {
     }
 
     @Test fun firstRunEditorAndSynthesis() {
-        I18n.setLanguage("pt-BR")
+        org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences("vocabr", 0).edit().putString("lang", "pt-BR").commit()
         val act = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         layout(act)
         val home = texts(act.window.decorView)
@@ -111,8 +111,8 @@ class MobileUiTest {
         val x2 = roll.xOf(n2.position + 60f); val y2 = roll.yOf(n2.tone) + 5
         val td = SystemClock.uptimeMillis()
         touch(roll, MotionEvent.ACTION_DOWN, x2, y2, td)
-        touch(roll, MotionEvent.ACTION_MOVE, x2, y2 - roll.vp.keyH * 1.2f, td)
-        touch(roll, MotionEvent.ACTION_UP, x2, y2 - roll.vp.keyH * 1.2f, td)
+        touch(roll, MotionEvent.ACTION_MOVE, x2, y2 - roll.vp.keyH, td)
+        touch(roll, MotionEvent.ACTION_UP, x2, y2 - roll.vp.keyH, td)
         assertEquals(67, act.ctl.project.notes[2].tone)
         // undo / redo
         act.ctl.undo(); assertEquals(66, act.ctl.project.notes[2].tone)
@@ -134,5 +134,37 @@ class MobileUiTest {
         act.openProjectFile(f)
         assertEquals(3, act.ctl.project.notes.size)
         assertEquals("ら", act.ctl.project.notes[2].lyric)
+    }
+
+    /** Real voicebank supplied by the user (not in the repository): import, phonemize, render, properties panel. */
+    @Test fun realVoicebankInApp() {
+        val zip = System.getenv("VOCABR_REAL_VOICEBANK_ZIP")
+        org.junit.Assume.assumeTrue(zip != null && File(zip).isFile)
+        org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences("vocabr", 0).edit().putString("lang", "pt-BR").commit()
+        val act = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        val res = com.vocabr.core.voicebank.VoicebankInstaller(act.app.libraryDir).installZip(File(zip!!))
+        val id = act.app.idOf(res.installedDirs[0])
+        act.newProject()
+        act.ctl.setVoicebank(id)
+        idleUntil { act.ctl.voicebank != null }
+        assertEquals("ja-cv", act.ctl.project.phonemizerId)
+        val p = act.ctl.project
+        act.ctl.beginEdit()
+        var pos = 0
+        for ((tone, l) in listOf(67 to "ka", 69 to "sa", 71 to "ne", 72 to "te", 74 to "to", 72 to "a")) { p.addNote(pos, 480, tone, l); pos += 480 }
+        p.notes.last().duration = 960; p.notes.last().vibrato.length = 70.0
+        act.ctl.commit()
+        idleUntil(60000) { act.ctl.plan?.phonemes?.size == 6 && !act.ctl.rendering && act.ctl.audio != null }
+        assertEquals(listOf("- か", "さ", "ね", "て", "と", "* あ"), act.ctl.plan!!.phonemes.map { it.phoneme })
+        assertTrue(act.ctl.plan!!.missing.isEmpty())
+        assertTrue(act.ctl.audio!!.samples.any { Math.abs(it) > 0.1f })
+        act.ctl.select(listOf(p.notes[1].id))
+        val toggle = find(act.window.decorView) { it.contentDescription == "Propriedades" }!!
+        toggle.performClick()
+        layout(act)
+        (find(act.window.decorView) { it is PianoRollView } as PianoRollView).zoomToFit()
+        layout(act)
+        shot(act.window.decorView, "04-real-voicebank-properties")
+        assertTrue(texts(act.window.decorView).any { it == "さ" })
     }
 }

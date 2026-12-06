@@ -32,6 +32,7 @@ class MainActivity : Activity() {
     private val autosaveTask = object : Runnable { override fun run() { ctl.autosave(); host.postDelayed(this, 20000) } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
         super.onCreate(savedInstanceState)
         app = AppState.get(this)
         ctl = editorControllerFor(app)

@@ -35,6 +35,7 @@ dependencies {
     compileOnly(files(androidJar))
     implementation(project(":core"))
     testCompileOnly(files(androidJar))
+    testRuntimeOnly(files(androidJar))
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16") { exclude(group = "androidx.test", module = "monitor"); exclude(group = "androidx.test.espresso") }
     if (rootProject.findProject(":androidx-test-monitor") != null) testImplementation(project(":androidx-test-monitor"))
@@ -46,6 +47,8 @@ tasks.test {
     maxHeapSize = "3g"
     systemProperty("vocabr.screenshots", layout.buildDirectory.dir("screenshots").get().asFile.path)
     jvmArgs("-Dfile.encoding=UTF-8")
+    systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
+    systemProperty("robolectric.dependency.repo.id", "gcs-central")
     testLogging { events("failed", "passed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL; showStandardStreams = true }
 }
 
