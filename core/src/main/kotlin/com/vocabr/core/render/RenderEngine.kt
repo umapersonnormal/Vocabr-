@@ -9,6 +9,7 @@ import com.vocabr.core.music.MusicMath
 import com.vocabr.core.music.TimeAxis
 import com.vocabr.core.project.Note
 import com.vocabr.core.project.PitchPoint
+import com.vocabr.core.project.Project
 
 /** 64-bit FNV-1a hasher for cache keys. */
 class Hasher {
@@ -112,7 +113,7 @@ class RenderEngine(
         // pitch curve on a 5-tick grid (port of RenderPhrase)
         val pitchStart = Math.floor(axis.msPosToNonExactTickPos(phraseStartMs)).toInt() - 5
         val phraseEndTick = phrase.last().end + 480
-        val pitches = buildPitch(plan, phrase, pitchStart, phraseEndTick)
+        val pitches = computePitch(plan.project, plan.axis, pitchStart, phraseEndTick)
         val items = phrase.map { makeItem(plan, it, axis, pitches, pitchStart) }
         val ph = Hasher()
         ph.str(wavtool.id); ph.dbl(phraseStartMs)
@@ -183,69 +184,64 @@ class RenderEngine(
         return Item(p, req, h.h, skipOver, pitchLeadingMs)
     }
 
-    /** Pitch in cents (absolute, tone*100) every 5 ticks from [pitchStart]. Port of RenderPhrase pitch construction. */
-    private fun buildPitch(plan: RenderPlan, phrase: List<RPhoneme>, pitchStart: Int, endTick: Int): FloatArray {
-        val axis = plan.axis
-        val all = plan.project.notes
-        val firstNote = phrase.first().groupNotes.first()
-        val lastNote = phrase.last().groupNotes.last()
-        val notes = all.filter { it.end > pitchStart && it.position < endTick }.sortedBy { it.position }.toMutableList()
-        val n = ((endTick - pitchStart) / 5 + 1).coerceAtLeast(1)
-        val pitches = FloatArray(n)
-        // flat pitches: tone of the note under each point, holding the last tone across gaps
-        var idx = 0
-        var lastTone = (notes.firstOrNull { it.position >= firstNote.position } ?: firstNote).tone
-        val firstTone = firstNote.tone
-        lastTone = firstTone
-        for (i in 0 until n) {
-            val t = pitchStart + i * 5
-            val note = notes.lastOrNull { it.position <= t && t < it.end }
-            if (note != null) lastTone = note.tone
-            pitches[i] = lastTone * 100f
-        }
-        // vibrato
-        for (note in notes) {
-            if (!note.vibrato.enabled) continue
-            val durMs = axis.tickPosToMsPos(note.end) - axis.tickPosToMsPos(note.position)
-            if (durMs <= 0) continue
-            val nPeriod = note.vibrato.period / durMs
-            val s = Math.max(0, Math.ceil((note.position - pitchStart) / 5.0).toInt())
-            val e = Math.min(n, (note.end - pitchStart) / 5)
-            for (i in s until e) {
-                val nPos = (pitchStart + i * 5 - note.position).toDouble() / note.duration
-                pitches[i] += note.vibrato.evaluate(nPos, nPeriod).toFloat()
+    companion object {
+        /** Pitch in cents (absolute, tone*100) every 5 ticks from [pitchStart]. Port of RenderPhrase pitch construction. */
+        fun computePitch(project: Project, axis: TimeAxis, pitchStart: Int, endTick: Int): FloatArray {
+            val all = project.notes
+            val notes = all.filter { it.end > pitchStart && it.position < endTick }.sortedBy { it.position }.toMutableList()
+            val n = ((endTick - pitchStart) / 5 + 1).coerceAtLeast(1)
+            val pitches = FloatArray(n)
+            // flat pitches: tone of the note under each point, holding the last tone across gaps
+            var lastTone = (notes.firstOrNull { it.end > pitchStart } ?: notes.firstOrNull())?.tone ?: 60
+            for (i in 0 until n) {
+                val t = pitchStart + i * 5
+                val note = notes.lastOrNull { it.position <= t && t < it.end }
+                if (note != null) lastTone = note.tone
+                pitches[i] = lastTone * 100f
             }
-        }
-        // pitch points (bends / portamento)
-        for ((ni, note) in notes.withIndex()) {
-            val prev = notes.getOrNull(ni - 1)?.takeIf { it.end >= note.position - 1 }
-            val pts = pitchPointsOf(note, prev)
-            val nodeMs = axis.tickPosToMsPos(note.position)
-            val points = pts.map { pp ->
-                Triple(axis.msPosToTickPos(nodeMs + pp.x).toDouble(), pp.y * 10 + note.tone * 100, pp.shape)
-            }.toMutableList()
-            if (points.isEmpty()) continue
-            if (points[0].first > note.position) points.add(0, Triple(note.position.toDouble(), points[0].second, MusicMath.Shape.IO))
-            if (points.last().first < note.end) points.add(Triple(note.end.toDouble(), points.last().second, MusicMath.Shape.IO))
-            var i = Math.max(0, ((points[0].first - pitchStart) / 5).toInt())
-            for (k in 0 until points.size - 1) {
-                val p0 = points[k]; val p1 = points[k + 1]
-                var x = pitchStart + i * 5
-                while (x < p1.first && i < n) {
-                    val pitch = MusicMath.interpolateShape(p0.first, p1.first, p0.second, p1.second, x.toDouble(), p0.third)
-                    val base = if (prev != null && x < prev.end) prev.tone * 100.0 else note.tone * 100.0
-                    pitches[i] += (pitch - base).toFloat()
-                    i++; x += 5
+            // vibrato
+            for (note in notes) {
+                if (!note.vibrato.enabled) continue
+                val durMs = axis.tickPosToMsPos(note.end) - axis.tickPosToMsPos(note.position)
+                if (durMs <= 0) continue
+                val nPeriod = note.vibrato.period / durMs
+                val s = Math.max(0, Math.ceil((note.position - pitchStart) / 5.0).toInt())
+                val e = Math.min(n, (note.end - pitchStart) / 5)
+                for (i in s until e) {
+                    val nPos = (pitchStart + i * 5 - note.position).toDouble() / note.duration
+                    pitches[i] += note.vibrato.evaluate(nPos, nPeriod).toFloat()
                 }
             }
+            // pitch points (bends / portamento)
+            for ((ni, note) in notes.withIndex()) {
+                val prev = notes.getOrNull(ni - 1)?.takeIf { it.end >= note.position - 1 }
+                val pts = pitchPointsOf(note, prev)
+                val nodeMs = axis.tickPosToMsPos(note.position)
+                val points = pts.map { pp ->
+                    Triple(axis.msPosToTickPos(nodeMs + pp.x).toDouble(), pp.y * 10 + note.tone * 100, pp.shape)
+                }.toMutableList()
+                if (points.isEmpty()) continue
+                if (points[0].first > note.position) points.add(0, Triple(note.position.toDouble(), points[0].second, MusicMath.Shape.IO))
+                if (points.last().first < note.end) points.add(Triple(note.end.toDouble(), points.last().second, MusicMath.Shape.IO))
+                var i = Math.max(0, ((points[0].first - pitchStart) / 5).toInt())
+                for (k in 0 until points.size - 1) {
+                    val p0 = points[k]; val p1 = points[k + 1]
+                    var x = pitchStart + i * 5
+                    while (x < p1.first && i < n) {
+                        val pitch = MusicMath.interpolateShape(p0.first, p1.first, p0.second, p1.second, x.toDouble(), p0.third)
+                        val base = if (prev != null && x < prev.end) prev.tone * 100.0 else note.tone * 100.0
+                        pitches[i] += (pitch - base).toFloat()
+                        i++; x += 5
+                    }
+                }
+            }
+            // PITD
+            val pitd = project.pitd
+            if (!pitd.isEmpty) for (i in 0 until n) pitches[i] += pitd.sample((pitchStart + i * 5).toDouble()).toFloat()
+            return pitches
         }
-        // PITD
-        val pitd = plan.project.pitd
-        if (!pitd.isEmpty) for (i in 0 until n) pitches[i] += pitd.sample((pitchStart + i * 5).toDouble()).toFloat()
-        return pitches
-    }
 
-    companion object {
+
         const val PORTAMENTO_START = -40.0
         const val PORTAMENTO_LENGTH = 80.0
 

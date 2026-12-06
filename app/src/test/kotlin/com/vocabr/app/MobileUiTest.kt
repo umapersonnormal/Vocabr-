@@ -1,0 +1,138 @@
+package com.vocabr.app
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Looper
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import com.vocabr.app.ui.PianoRollView
+import com.vocabr.core.testutil.SyntheticVoicebank
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/**
+ * Runs the real Android framework (Robolectric) against the app: first-run screen, voicebank library,
+ * editor, touch editing in the piano roll, phonemization and background rendering, and screenshots.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(manifest = Config.NONE, sdk = [34], qualifiers = "w411dp-h891dp-xxhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class MobileUiTest {
+    private fun idleUntil(timeoutMs: Long = 20000, cond: () -> Boolean) {
+        val end = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < end) {
+            shadowOf(Looper.getMainLooper()).idle()
+            if (cond()) return
+            Thread.sleep(20)
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50))
+        }
+        fail("timeout waiting for condition")
+    }
+
+    private fun texts(v: View, out: MutableList<String> = ArrayList()): List<String> {
+        if (v is TextView) out.add(v.text.toString())
+        if (v is ViewGroup) for (i in 0 until v.childCount) texts(v.getChildAt(i), out)
+        return out
+    }
+
+    private fun find(v: View, pred: (View) -> Boolean): View? {
+        if (pred(v)) return v
+        if (v is ViewGroup) for (i in 0 until v.childCount) find(v.getChildAt(i), pred)?.let { return it }
+        return null
+    }
+
+    private fun shot(v: View, name: String) {
+        val dir = File(System.getProperty("vocabr.screenshots") ?: "build/screenshots"); dir.mkdirs()
+        val bmp = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
+        v.draw(Canvas(bmp))
+        File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun layout(act: MainActivity) {
+        val root = act.window.decorView
+        root.measure(View.MeasureSpec.makeMeasureSpec(1233, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(2600, View.MeasureSpec.EXACTLY))
+        root.layout(0, 0, 1233, 2600)
+    }
+
+    private fun touch(v: View, action: Int, x: Float, y: Float, down: Long) {
+        val e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0)
+        v.dispatchTouchEvent(e); e.recycle()
+    }
+
+    @Test fun firstRunEditorAndSynthesis() {
+        I18n.setLanguage("pt-BR")
+        val act = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        layout(act)
+        val home = texts(act.window.decorView)
+        assertTrue(home.contains("Novo projeto")); assertTrue(home.contains("Importar voicebank"))
+        assertTrue(home.contains("Biblioteca de vozes")); assertTrue(home.contains("Abrir projeto"))
+        shot(act.window.decorView, "01-home")
+
+        // install a synthetic (legally redistributable) voicebank into the library, as the import would
+        val app = act.app
+        SyntheticVoicebank.create(File(app.libraryDir, "synthetic-cv"), "cv", 220.0, "Voz de Teste")
+        act.openLibrary(pick = false); layout(act)
+        idleUntil { texts(act.window.decorView).any { it.contains("JA CV") } }
+        shot(act.window.decorView, "02-library")
+
+        act.newProject()
+        act.ctl.setVoicebank("synthetic-cv")
+        idleUntil { act.ctl.voicebank != null }
+        layout(act)
+        assertEquals("ja-cv", act.ctl.project.phonemizerId)
+        val roll = find(act.window.decorView) { it is PianoRollView } as PianoRollView
+        assertTrue(roll.width > 0 && roll.height > 0)
+
+        // tap to create three notes, drag the last one up one semitone
+        val y = roll.yOf(67) + 5
+        var t0 = SystemClock.uptimeMillis()
+        for ((i, x) in listOf(0, 480, 960).withIndex()) {
+            val px = roll.xOf(x.toFloat() + 20)
+            touch(roll, MotionEvent.ACTION_DOWN, px, roll.yOf(64 + i) + 5, t0)
+            touch(roll, MotionEvent.ACTION_UP, px, roll.yOf(64 + i) + 5, t0)
+            t0 += 1000
+            SystemClock.sleep(400)
+        }
+        assertEquals(3, act.ctl.project.notes.size)
+        act.ctl.setLyrics(act.ctl.project.notes.first(), "か な ら")
+        assertEquals(listOf("か", "な", "ら"), act.ctl.project.notes.map { it.lyric })
+        // move
+        val n2 = act.ctl.project.notes[2]
+        val x2 = roll.xOf(n2.position + 60f); val y2 = roll.yOf(n2.tone) + 5
+        val td = SystemClock.uptimeMillis()
+        touch(roll, MotionEvent.ACTION_DOWN, x2, y2, td)
+        touch(roll, MotionEvent.ACTION_MOVE, x2, y2 - roll.vp.keyH * 1.2f, td)
+        touch(roll, MotionEvent.ACTION_UP, x2, y2 - roll.vp.keyH * 1.2f, td)
+        assertEquals(67, act.ctl.project.notes[2].tone)
+        // undo / redo
+        act.ctl.undo(); assertEquals(66, act.ctl.project.notes[2].tone)
+        act.ctl.redo(); assertEquals(67, act.ctl.project.notes[2].tone)
+
+        // phonemes and background render
+        idleUntil { act.ctl.plan?.phonemes?.size == 3 && !act.ctl.rendering && act.ctl.audio != null }
+        assertEquals(listOf("- か", "な", "ら"), act.ctl.plan!!.phonemes.map { it.phoneme })
+        val audio = act.ctl.audio!!
+        assertTrue(audio.samples.size > 44100)
+        assertTrue(audio.samples.any { Math.abs(it) > 0.05f })
+        act.ctl.select(listOf(act.ctl.project.notes[1].id))
+        layout(act)
+        shot(act.window.decorView, "03-editor")
+
+        // save + reopen
+        val f = act.ctl.save()
+        assertTrue(f.isFile)
+        act.openProjectFile(f)
+        assertEquals(3, act.ctl.project.notes.size)
+        assertEquals("ら", act.ctl.project.notes[2].lyric)
+    }
+}

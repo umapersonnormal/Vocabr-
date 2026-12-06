@@ -7,3 +7,4 @@ local.properties
 /third_party/android-*/
 /third_party/r8/
 /out/
+/third_party/android-test-src/
