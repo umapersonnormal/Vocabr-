@@ -17,6 +17,7 @@ import com.vocabr.core.project.Project
 import com.vocabr.core.project.ProjectSerializer
 import com.vocabr.core.project.UstImporter
 import com.vocabr.core.project.UstxImporter
+import com.vocabr.core.project.VsqxImporter
 import com.vocabr.core.voicebank.VoicebankInstaller
 import java.io.File
 import java.io.IOException
@@ -264,7 +265,20 @@ class MainActivity : Activity() {
         app.io.execute {
             try {
                 val bytes = contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+                if (name.endsWith(".wav") || (bytes.size > 12 && String(bytes, 0, 4, Charsets.ISO_8859_1) == "RIFF" && String(bytes, 8, 4, Charsets.ISO_8859_1) == "WAVE")) {
+                    WavIO.read(bytes, name) // validates the file
+                    val dir = File(filesDir, "audio").apply { mkdirs() }
+                    val f = File(dir, System.currentTimeMillis().toString() + ".wav")
+                    f.writeBytes(bytes)
+                    app.runOnMain {
+                        if (editor == null) { ctl.newProject() }
+                        ctl.addAudioTrack(f, displayName(uri).substringBeforeLast('.'))
+                        showEditor()
+                    }
+                    return@execute
+                }
                 val p: Project = when {
+                    name.endsWith(".vsqx") || (bytes.size > 5 && String(bytes, 0, minOf(bytes.size, 400), Charsets.UTF_8).contains("<vsq")) -> VsqxImporter.import(bytes)
                     name.endsWith(".ustx") -> UstxImporter.import(String(bytes, Charsets.UTF_8))
                     name.endsWith(".ust") -> UstImporter.import(bytes)
                     name.endsWith(".mid") || name.endsWith(".midi") || (bytes.size > 4 && String(bytes, 0, 4, Charsets.ISO_8859_1) == "MThd") -> MidiImporter.import(bytes, app.defaultLyric)

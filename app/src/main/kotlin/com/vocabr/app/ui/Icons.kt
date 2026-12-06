@@ -62,6 +62,9 @@ class IconDrawable(private val kind: Icon, private val color: Int, private val s
             Icon.LIBRARY -> { p.moveTo(5f, 4f); p.lineTo(5f, 20f); p.moveTo(10f, 4f); p.lineTo(10f, 20f); p.moveTo(14f, 5f); p.lineTo(19f, 19f); stroke() }
             Icon.WAVE -> { p.moveTo(3f, 12f); for (i in 0..8) { val x = 4f + i * 2f; p.lineTo(x, if (i % 2 == 0) 6f + (i % 3) * 2 else 18f - (i % 3) * 2) }; p.lineTo(21f, 12f); stroke() }
             Icon.PHONEME -> { p.moveTo(4f, 18f); p.lineTo(8f, 6f); p.lineTo(12f, 18f); p.moveTo(5.5f, 14f); p.lineTo(10.5f, 14f); p.moveTo(14f, 18f); p.lineTo(14f, 8f); p.cubicTo(14f, 5f, 20f, 5f, 20f, 9f); p.cubicTo(20f, 12f, 14f, 12f, 14f, 12f); stroke() }
+            Icon.POINTS -> { p.moveTo(3f, 17f); p.cubicTo(8f, 17f, 8f, 7f, 12f, 7f); p.cubicTo(16f, 7f, 16f, 14f, 21f, 14f); stroke()
+                paint.style = Paint.Style.FILL; canvas.drawCircle(3.5f, 17f, 2.4f, paint); canvas.drawCircle(12f, 7f, 2.4f, paint); canvas.drawCircle(20.5f, 14f, 2.4f, paint) }
+            Icon.DRAW -> { p.moveTo(3f, 19f); p.cubicTo(6f, 12f, 9f, 18f, 12f, 12f); p.cubicTo(14f, 8f, 16f, 11f, 18f, 8f); stroke(); p.moveTo(17f, 4f); p.lineTo(21f, 8f); p.lineTo(16f, 13f); p.lineTo(12f, 13f); p.lineTo(12f, 9f); p.close(); stroke() }
             Icon.CHECK -> { p.moveTo(5f, 12f); p.lineTo(10f, 17f); p.lineTo(19f, 7f); stroke() }
         }
         canvas.restore()
@@ -69,4 +72,4 @@ class IconDrawable(private val kind: Icon, private val color: Int, private val s
 }
 
 enum class Icon { PLAY, PAUSE, STOP, UNDO, REDO, SAVE, FOLDER, PLUS, MORE, SETTINGS, PEN, SELECT, HAND, TRASH, COPY, PASTE, BACK, VOICE, MUSIC,
-    DOWNLOAD, UPLOAD, SLIDERS, CURVE, GRID, FIT, CLOSE, CHEVRON_DOWN, CHEVRON_UP, LIBRARY, WAVE, PHONEME, CHECK }
+    DOWNLOAD, UPLOAD, SLIDERS, CURVE, GRID, FIT, CLOSE, CHEVRON_DOWN, CHEVRON_UP, LIBRARY, WAVE, PHONEME, CHECK, POINTS, DRAW }

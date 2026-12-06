@@ -14,7 +14,7 @@ do OpenUtau, muda o pitch/duração de cada sample (resampler PSOLA) e une os tr
 | `core/.../phonemizer` | **Phonemizer**: API, `PhonemizerRunner`, JA CV, JA VCV, JA CVVC, EN Arpasing (CMUdict), EN ARPA+ (`SyllableBasedPhonemizer` + `ArpasingPlusPhonemizer`), Default, G2P (dicionário compacto + rede neural RNN-T do OpenUtau avaliada em Kotlin), detector do sistema fonético |
 | `core/.../audio` | **Resampler / AudioEngine**: `WavIO` (8/16/24/32-bit, float; escrita 16/24-bit), `Resample` (44.1↔48 kHz), `.frq` UTAU, YIN, `SampleBank` (cache LRU sob demanda), `PsolaResampler` |
 | `core/.../render` | **Renderer / Wavtool**: `RenderPlanner` (timing de fonemas), `RenderEngine` (curva de pitch, itens do resampler, caches por item e por frase, mix), `Wavtool` |
-| `core/.../project` | **ProjectManager**: modelo com várias faixas (`Track`: voz, phonemizer, notas, curvas, volume, mudo/solo), formato `.vocabr` v2 (JSON, abre também v1), importação UST, USTX e MIDI (faixas do USTX/MIDI viram faixas) |
+| `core/.../project` | **ProjectManager**: modelo com várias faixas (`Track`: voz, phonemizer, notas, curvas, volume, mudo/solo), formato `.vocabr` v2 (JSON, abre também v1), importação UST (pitch Mode1/Mode2), USTX (pontos de pitch e curva PITD), VSQX (VOCALOID3/4: notas, andamento, PIT/PBS → curva de pitch) e MIDI; faixas de áudio WAV |
 | `app/` (Android, Kotlin, framework puro) | **UserInterface / PianoRoll**: tela inicial, biblioteca de vozes, editor (painel de faixas com voz/phonemizer/mudo/solo/volume por faixa, piano roll por toque, faixa de curvas, painel de propriedades, editor de fonemas), reprodução (AudioTrack), configurações |
 | `buildSrc/` | empacotamento do APK sem Android Gradle Plugin (manifesto binário, resources.arsc, assinatura apksig v2) |
 | `testing/androidx-test-monitor` | build local (só para testes) do androidx.test:monitor exigido pelo Robolectric |
@@ -89,6 +89,8 @@ fonético, canta uma melodia, confere o pitch de cada nota e grava `core/build/r
   os demais idiomas do OpenUtau, DiffSinger/ENUNU/Voicevox não foram portados.
 - EN ARPA+: a migração de versões do `arpasing.yaml` e a observação de alterações no arquivo não foram portadas (o arquivo
   do voicebank é lido ao carregar a voz). Letras com maiúsculas são consultadas em minúsculas no dicionário.
+- Edição de pitch: pontos por nota (toque duplo cria, arrastar move, toque duplo no ponto exclui) e desenho à mão (curva PITD).
+- VSQX: só o primeiro andamento é usado (a UI não tem mudanças de andamento); partes WAV do VSQX não são importadas (o áudio não está no arquivo).
 - Sem mudança de andamento no meio da música (o motor suporta, a UI não). Mixagem em mono (sem pan por faixa).
 - Mod+ (`.frq` aplicado à curva de pitch), curvas de tensão/voicing e expressões personalizadas não implementadas.
 - Importação USTX lê andamento inicial, compasso, faixas, notas, vibrato, pontos de pitch e overrides (o cantor de cada faixa não é mapeado; escolha a voz no painel de faixas).

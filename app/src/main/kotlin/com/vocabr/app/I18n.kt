@@ -23,7 +23,7 @@ object I18n {
         "tagline" to arrayOf("Sintetizador vocal UTAU", "UTAU vocal synthesizer"),
         "new_project" to arrayOf("Novo projeto", "New project"),
         "open_project" to arrayOf("Abrir projeto", "Open project"),
-        "open_project_desc" to arrayOf("Projetos salvos, UST, USTX ou MIDI", "Saved projects, UST, USTX or MIDI"),
+        "open_project_desc" to arrayOf("Projetos, UST, USTX, VSQX, MIDI ou WAV", "Projects, UST, USTX, VSQX, MIDI or WAV"),
         "new_project_desc" to arrayOf("Comece a compor no piano roll", "Start composing in the piano roll"),
         "import_voicebank" to arrayOf("Importar voicebank", "Import voicebank"),
         "import_voicebank_desc" to arrayOf("Arquivo ZIP ou pasta UTAU", "UTAU ZIP file or folder"),
@@ -44,7 +44,7 @@ object I18n {
         "settings" to arrayOf("Configurações", "Settings"),
         "export_wav" to arrayOf("Exportar WAV", "Export WAV"),
         "export_project" to arrayOf("Exportar projeto…", "Export project…"),
-        "import_midi_ust" to arrayOf("Importar MIDI / UST / USTX", "Import MIDI / UST / USTX"),
+        "import_midi_ust" to arrayOf("Importar MIDI / UST / USTX / VSQX / WAV", "Import MIDI / UST / USTX / VSQX / WAV"),
         "tempo_meter" to arrayOf("Andamento e compasso", "Tempo and time signature"),
         "bpm" to arrayOf("BPM", "BPM"),
         "beats_per_bar" to arrayOf("Tempos por compasso", "Beats per bar"),
@@ -180,6 +180,10 @@ object I18n {
         "delete_track" to arrayOf("Excluir faixa", "Delete track"),
         "last_track" to arrayOf("O projeto precisa de pelo menos uma faixa.", "The project needs at least one track."),
         "no_voice_short" to arrayOf("sem voz", "no voice"),
+        "audio_track" to arrayOf("Áudio (WAV)", "Audio (WAV)"),
+        "tool_pitch_points" to arrayOf("Pontos de pitch (toque duas vezes para criar, arraste para mover)", "Pitch points (double-tap to add, drag to move)"),
+        "tool_pitch_draw" to arrayOf("Desenhar pitch à mão", "Draw pitch by hand"),
+        "delete_point" to arrayOf("Excluir ponto", "Delete point"),
         "default_lyric" to arrayOf("Letra padrão para novas notas", "Default lyric for new notes"),
     )
 

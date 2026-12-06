@@ -170,6 +170,10 @@ class Track(var id: Long, var name: String) {
     var color: Int = 0
     /** Default consonant velocity for new notes. */
     var defaultVelocity: Double = 100.0
+    /** Audio (WAV) track: path of the imported file (copied into app storage) and its start tick. Null = vocal track. */
+    var audioFile: String? = null
+    var audioOffset: Int = 0
+    val isAudio get() = audioFile != null
     val notes = ArrayList<Note>()
     val pitd = Curve("pitd", 0.0, -1200.0, 1200.0)
     val dyn = Curve("dyn", 0.0, -24.0, 12.0)

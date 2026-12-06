@@ -94,7 +94,7 @@ class EditorController(val app: AppState) {
         project = p; projectFile = file; dirty = false
         activeTrackId = p.tracks[0].id
         selection.clear(); undoStack.clear(); redoStack.clear(); pendingUndo = null
-        audio = null; audioVersion = -1; plans.clear(); voicebanks.clear(); playheadTick = 0
+        audio = null; audioVersion = -1; plans.clear(); voicebanks.clear(); playheadTick = 0; pitchCurve = null
         version++
         for (t in p.tracks) {
             val id = t.voicebankId ?: app.lastVoicebank.takeIf { p.tracks.size == 1 }
@@ -260,6 +260,14 @@ class EditorController(val app: AppState) {
         return t
     }
 
+    /** Adds an audio (WAV) track playing [file] from the start of the song. */
+    fun addAudioTrack(file: File, name: String) {
+        beginEdit()
+        val t = project.addTrack(name)
+        t.audioFile = file.path
+        commit(); notifyTracks()
+    }
+
     fun duplicateTrack(src: Track) {
         beginEdit()
         val t = project.addTrack(src.name + " (2)")
@@ -370,14 +378,14 @@ class EditorController(val app: AppState) {
                 pitchCurve = pitch; pitchCurveStart = -480
                 listeners.toList().forEach { it.onPlanReady() }
             }
-            if (pls.isNotEmpty() && auto && !token.cancelled) doRender(pls, v, token, null)
+            if ((pls.isNotEmpty() || job.snapshot.tracks.any { it.isAudio }) && auto && !token.cancelled) doRender(job.snapshot, pls, v, token, null)
         }
     }
 
-    private fun doRender(pls: List<RenderPlan>, v: Int, token: CancellationToken, then: ((RenderResult?) -> Unit)?) {
+    private fun doRender(proj: Project, pls: List<RenderPlan>, v: Int, token: CancellationToken, then: ((RenderResult?) -> Unit)?) {
         app.runOnMain { rendering = true; renderProgress = 0f; renderError = null; notifyRender() }
         try {
-            val res = app.engine.renderProject(pls, token) { p -> app.runOnMain { renderProgress = p; notifyRender() } }
+            val res = com.vocabr.core.render.AudioTracks.mix(proj, app.engine.renderProject(pls, token) { p -> app.runOnMain { renderProgress = p; notifyRender() } })
             app.runOnMain {
                 if (v == version || then != null) { audio = res; audioVersion = v }
                 rendering = false; renderProgress = 1f
@@ -395,16 +403,17 @@ class EditorController(val app: AppState) {
     fun withAudio(then: (RenderResult?) -> Unit) {
         val a = audio
         if (a != null && audioVersion == version) { then(a); return }
-        if (project.tracks.none { voicebanks[it.id] != null }) { message(t("need_voice")); then(null); return }
-        if (project.tracks.all { it.notes.isEmpty() }) { message(t("nothing_to_render")); then(null); return }
+        val hasAudio = project.tracks.any { it.isAudio }
+        if (!hasAudio && project.tracks.none { voicebanks[it.id] != null }) { message(t("need_voice")); then(null); return }
+        if (!hasAudio && project.tracks.all { it.notes.isEmpty() }) { message(t("nothing_to_render")); then(null); return }
         val job = snapshot()
         val v = version
         renderToken?.cancel()
         val token = CancellationToken(); renderToken = token
         app.renderHandler.post {
             val pls = planAll(job)
-            if (pls.isEmpty()) { app.runOnMain { then(null) }; return@post }
-            doRender(pls, v, token, then)
+            if (pls.isEmpty() && !hasAudio) { app.runOnMain { then(null) }; return@post }
+            doRender(job.snapshot, pls, v, token, then)
         }
     }
 

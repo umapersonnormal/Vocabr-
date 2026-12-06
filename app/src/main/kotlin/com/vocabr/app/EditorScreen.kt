@@ -96,8 +96,9 @@ class EditorScreen(val act: MainActivity, val ctl: EditorController) : EditorCon
         root.addView(HorizontalScrollView(c).apply {
             isHorizontalScrollBarEnabled = false
             addView(Ui.horizontal(c, dp(4f)) {
-                for ((tool, icon, key) in listOf(Triple(PianoRollView.Tool.PEN, Icon.PEN, "tool_pen"), Triple(PianoRollView.Tool.SELECT, Icon.SELECT, "tool_select"), Triple(PianoRollView.Tool.PAN, Icon.HAND, "tool_pan"))) {
-                    val b = Ui.iconButton(c, icon, t(key), 42f) { roll.tool = tool; refreshTools() }
+                for ((tool, icon, key) in listOf(Triple(PianoRollView.Tool.PEN, Icon.PEN, "tool_pen"), Triple(PianoRollView.Tool.SELECT, Icon.SELECT, "tool_select"), Triple(PianoRollView.Tool.PAN, Icon.HAND, "tool_pan"),
+                        Triple(PianoRollView.Tool.PITCH_POINTS, Icon.POINTS, "tool_pitch_points"), Triple(PianoRollView.Tool.PITCH_DRAW, Icon.DRAW, "tool_pitch_draw"))) {
+                    val b = Ui.iconButton(c, icon, t(key), 42f) { roll.tool = tool; refreshTools(); roll.invalidate(); if (tool == PianoRollView.Tool.PITCH_POINTS || tool == PianoRollView.Tool.PITCH_DRAW) Ui.toast(c, t(key)) }
                     b.background = Theme.selectable(c, Color.TRANSPARENT, Theme.panel3, Theme.dp(c, 21f))
                     toolButtons[tool] = b; addView(b)
                 }

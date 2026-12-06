@@ -113,12 +113,12 @@ class TrackPanel(val act: MainActivity, val ctl: EditorController) {
                     scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true
                     background = Theme.rounded(Theme.panel, Theme.dp(c, 20f))
                 }
-                setAvatar(img, vb)
+                if (tr.isAudio) img.setImageDrawable(IconDrawable(Icon.WAVE, Theme.text2, Ui.dp(c, 22f))) else setAvatar(img, vb)
                 addView(img, LinearLayout.LayoutParams(Ui.dp(c, 40f), Ui.dp(c, 40f)))
-                addView(Ui.text(c, vb?.name ?: (if (tr.voicebankId != null && ctl.voicebankLoading) "…" else t("no_voice_short")), 9f, Theme.text2).apply {
+                addView(Ui.text(c, if (tr.isAudio) "WAV" else vb?.name ?: (if (tr.voicebankId != null && ctl.voicebankLoading) "…" else t("no_voice_short")), 9f, Theme.text2).apply {
                     setSingleLine(true); ellipsize = android.text.TextUtils.TruncateAt.END; maxWidth = Ui.dp(c, 64f); gravity = Gravity.CENTER
                 })
-                setOnClickListener { ctl.selectTrack(tr); act.openLibrary(pick = true) }
+                setOnClickListener { if (!tr.isAudio) { ctl.selectTrack(tr); act.openLibrary(pick = true) } }
             }, LinearLayout.LayoutParams(Ui.dp(c, 66f), Ui.WRAP))
             // name, phonemizer, resampler
             addView(Ui.vertical(c) {
@@ -128,7 +128,8 @@ class TrackPanel(val act: MainActivity, val ctl: EditorController) {
                         setPadding(Ui.dp(c, 6f), 0, 0, 0); setSingleLine(true); ellipsize = android.text.TextUtils.TruncateAt.END
                     })
                 })
-                addView(Ui.horizontal(c) {
+                if (tr.isAudio) addView(Ui.text(c, "♪ " + t("audio_track") + " · %+.1f dB".format(tr.volume), 12f, Theme.text2).apply { setPadding(0, Ui.dp(c, 3f), 0, 0) })
+                else addView(Ui.horizontal(c) {
                     setPadding(0, Ui.dp(c, 3f), 0, 0)
                     addView(ImageView(c).apply { setImageDrawable(IconDrawable(Icon.PHONEME, Theme.text2, Ui.dp(c, 14f))) })
                     addView(Ui.text(c, (PhonemizerRegistry.byId(tr.phonemizerId)?.tag ?: "—") + " ▾", 12f, Theme.text2).apply {

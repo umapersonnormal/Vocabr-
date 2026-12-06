@@ -54,7 +54,7 @@ class SettingsScreen(val act: MainActivity) {
     }
 
     companion object {
-        const val ABOUT = "Vocabr 0.3.0 — sintetizador vocal UTAU para Android.\n\n" +
+        const val ABOUT = "Vocabr 0.4.0 — sintetizador vocal UTAU para Android.\n\n" +
             "Contém código portado do OpenUtau (https://github.com/openutau/OpenUtau), licença MIT, Copyright (c) 2014 StAkira e colaboradores: " +
             "leitura de voicebanks (oto.ini, character.txt/yaml, prefix.map), phonemizers JA VCV, JA CVVC e EN Arpasing, cálculo de preutterance/overlap/envelope, " +
             "parâmetros de renderização (ResamplerItem) e wavtool (SharpWavtool). Dicionário CMUdict (Carnegie Mellon University, licença BSD).\n\n" +

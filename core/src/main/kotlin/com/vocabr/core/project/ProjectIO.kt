@@ -30,6 +30,7 @@ object ProjectSerializer {
 
     private fun trackMap(t: Track) = linkedMapOf(
         "id" to t.id, "name" to t.name, "voicebankId" to t.voicebankId, "phonemizerId" to t.phonemizerId,
+        "audioFile" to t.audioFile, "audioOffset" to t.audioOffset,
         "volume" to t.volume, "mute" to t.mute, "solo" to t.solo, "color" to t.color, "defaultVelocity" to t.defaultVelocity,
         "curves" to listOf(curveMap(t.pitd), curveMap(t.dyn)),
         "notes" to t.notes.map { noteMap(it) },
@@ -79,6 +80,7 @@ object ProjectSerializer {
     private fun readTrack(p: Project, m: Map<*, *>): Track {
         val t = Track(m.l("id", -1L), m.s("name") ?: "Faixa")
         t.voicebankId = m.s("voicebankId"); t.phonemizerId = m.s("phonemizerId")
+        t.audioFile = m.s("audioFile"); t.audioOffset = m.i("audioOffset", 0)
         t.volume = m.d("volume", 0.0); t.mute = m.b("mute", false); t.solo = m.b("solo", false)
         t.color = m.i("color", 0); t.defaultVelocity = m.d("defaultVelocity", 100.0)
         (m["curves"] as? List<*>)?.forEach { c ->
@@ -182,6 +184,13 @@ object UstImporter {
                     n.pitchAuto = false
                 }
             }
+            // Mode1 pitch: PitchBend = cents every 5 ticks from PBStart (ms, relative to the note start)
+            val pb = m["PitchBend"]?.split(',')?.mapNotNull { it.trim().toDoubleOrNull() }
+            if (pb != null && pb.isNotEmpty() && pbs == null) {
+                val startMs = m["PBStart"]?.toDoubleOrNull() ?: 0.0
+                val startTick = start + Math.round(startMs / (60000.0 / p.bpm / 480)).toInt()
+                for ((k, c) in pb.withIndex()) if (c != 0.0) p.tracks[0].pitd.set(startTick + k * 5, c, startTick + k * 5, c)
+            }
             p.tracks[0].notes.add(n)
         }
         p.tracks[0].sortNotes()
@@ -218,6 +227,13 @@ object UstxImporter {
             val pm = part as? Map<*, *> ?: continue
             val track = trackFor((pm["track_no"] as? Number)?.toInt() ?: 0)
             val partPos = (pm["position"] as? Number)?.toInt() ?: 0
+            (pm["curves"] as? List<*>)?.forEach { c ->
+                val cm = c as? Map<*, *> ?: return@forEach
+                if (cm["abbr"] != "pitd") return@forEach
+                val xs = (cm["xs"] as? List<*>)?.map { (it as Number).toInt() } ?: return@forEach
+                val ys = (cm["ys"] as? List<*>)?.map { (it as Number).toDouble() } ?: return@forEach
+                for (k in 0 until minOf(xs.size, ys.size) - 1) track.pitd.set(t(partPos + xs[k]), ys[k], t(partPos + xs[k + 1]), ys[k + 1])
+            }
             for (nn in pm["notes"] as? List<*> ?: emptyList<Any>()) {
                 val nm = nn as? Map<*, *> ?: continue
                 val n = Note(p.newId(), t(partPos + ((nm["position"] as? Number)?.toInt() ?: 0)), t((nm["duration"] as? Number)?.toInt() ?: 480),
@@ -321,5 +337,84 @@ object MidiImporter {
             }
         }
         return p
+    }
+}
+
+
+/**
+ * VOCALOID 3/4 project (.vsqx) importer: tempo, time signature, tracks, notes (lyric, key, length) and the
+ * pitch bend controllers PIT/PBS (stored as the track's pitch deviation curve, cents = PIT * PBS * 100 / 8192).
+ * Positions are made relative to the end of the pre-measures, as VOCALOID shows them. WAV parts are not imported
+ * (the referenced audio file is not inside the .vsqx).
+ */
+object VsqxImporter {
+    fun import(bytes: ByteArray): Project {
+        val dbf = javax.xml.parsers.DocumentBuilderFactory.newInstance()
+        dbf.isNamespaceAware = false
+        val doc = dbf.newDocumentBuilder().parse(java.io.ByteArrayInputStream(bytes))
+        val root = doc.documentElement
+        val v4 = root.tagName.startsWith("vsq4")
+        fun kids(e: org.w3c.dom.Element, name: String): List<org.w3c.dom.Element> {
+            val out = ArrayList<org.w3c.dom.Element>(); var n = e.firstChild
+            while (n != null) { if (n is org.w3c.dom.Element && n.tagName == name) out.add(n); n = n.nextSibling }
+            return out
+        }
+        fun txt(e: org.w3c.dom.Element, vararg names: String): String? {
+            for (nm in names) kids(e, nm).firstOrNull()?.let { return it.textContent.trim() }
+            return null
+        }
+        fun int(e: org.w3c.dom.Element, vararg names: String) = txt(e, *names)?.toIntOrNull()
+        val p = Project()
+        val master = kids(root, "masterTrack").firstOrNull() ?: throw IOException("VSQX sem masterTrack")
+        val res = int(master, "resolution") ?: 480
+        fun tk(v: Int) = (v.toLong() * 480 / res).toInt()
+        val ts = kids(master, "timeSig").firstOrNull()
+        if (ts != null) { p.beatPerBar = int(ts, "nu", "nume") ?: 4; p.beatUnit = int(ts, "de", "denomi") ?: 4 }
+        val pre = (int(master, "preMeasure") ?: 0) * p.ticksPerBar
+        val tempos = kids(master, "tempo").map { (tk(int(it, "t", "posTick") ?: 0) - pre) to (int(it, "v", "bpm") ?: 12000) / 100.0 }
+        tempos.lastOrNull { it.first <= 0 }?.let { p.bpm = it.second } ?: tempos.firstOrNull()?.let { p.bpm = it.second }
+        p.name = "VSQX"
+        p.tracks.clear()
+        for (vt in kids(root, "vsTrack")) {
+            val t = p.addTrack(txt(vt, "name", "trackName")?.ifBlank { null } ?: "Faixa ${p.tracks.size + 1}")
+            val pit = java.util.TreeMap<Int, Int>(); val pbs = java.util.TreeMap<Int, Int>()
+            for (part in kids(vt, "vsPart", "musicalPart".let { it })) {
+                val partPos = tk(int(part, "t", "posTick") ?: 0) - pre
+                for (n in kids(part, "note")) {
+                    val pos = partPos + tk(int(n, "t", "posTick") ?: 0)
+                    val dur = tk(int(n, "dur", "durTick") ?: 0)
+                    if (dur <= 0) continue
+                    val lyric = txt(n, "y", "lyric") ?: "a"
+                    t.notes.add(Note(p.newId(), maxOf(0, pos), dur, int(n, "n", "noteNum") ?: 60, if (lyric == "-") "+" else lyric))
+                }
+                val ccs = if (v4) kids(part, "cc").map { c -> Triple(int(c, "t"), kids(c, "v").firstOrNull()?.getAttribute("id"), kids(c, "v").firstOrNull()?.textContent?.trim()?.toIntOrNull()) }
+                else kids(part, "mCtrl").map { c -> val a = kids(c, "attr").firstOrNull(); Triple(int(c, "posTick"), a?.getAttribute("id"), a?.textContent?.trim()?.toIntOrNull()) }
+                for ((ct, id, v) in ccs) {
+                    if (ct == null || v == null) continue
+                    val at = partPos + tk(ct)
+                    when (id) { "P", "PIT" -> pit[at] = v; "S", "PBS" -> pbs[at] = v }
+                }
+            }
+            t.sortNotes()
+            // hold-type controllers -> dense 5-tick pitch deviation curve over non-zero regions
+            val keys = (pit.keys + pbs.keys).toSortedSet().toList()
+            for ((i, k) in keys.withIndex()) {
+                val v = pit.floorEntry(k)?.value ?: 0
+                val s = pbs.floorEntry(k)?.value ?: 2
+                if (v == 0) continue
+                val cents = v.toDouble() * s * 100.0 / 8192.0
+                val end = keys.getOrNull(i + 1) ?: (k + 5)
+                if (k >= 0) t.pitd.set(k, cents, maxOf(k, end - 5), cents) else if (end > 0) t.pitd.set(0, cents, end - 5, cents)
+            }
+        }
+        if (p.tracks.isEmpty()) p.addTrack("Faixa 1")
+        p.tracks.removeAll { it.notes.isEmpty() && p.tracks.size > 1 }
+        return p
+    }
+
+    private fun kids(e: org.w3c.dom.Element, a: String, b: String): List<org.w3c.dom.Element> {
+        val out = ArrayList<org.w3c.dom.Element>(); var n = e.firstChild
+        while (n != null) { if (n is org.w3c.dom.Element && (n.tagName == a || n.tagName == b)) out.add(n); n = n.nextSibling }
+        return out
     }
 }

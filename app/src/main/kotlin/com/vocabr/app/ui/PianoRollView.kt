@@ -26,7 +26,7 @@ import com.vocabr.core.render.RPhoneme
  */
 @SuppressLint("ViewConstructor")
 class PianoRollView(context: Context, val ctl: EditorController, val vp: Viewport) : View(context) {
-    enum class Tool { PEN, SELECT, PAN }
+    enum class Tool { PEN, SELECT, PAN, PITCH_POINTS, PITCH_DRAW }
     var tool = Tool.PEN
     var quantize = 240
     var showPitch = true
@@ -161,7 +161,8 @@ class PianoRollView(context: Context, val ctl: EditorController, val vp: Viewpor
         }
         // pitch curve
         val pc = ctl.pitchCurve
-        if (showPitch && pc != null && ctl.notes.isNotEmpty()) {
+        val pitchTool = tool == Tool.PITCH_POINTS || tool == Tool.PITCH_DRAW
+        if ((showPitch || pitchTool) && pc != null && ctl.notes.isNotEmpty()) {
             path.reset()
             var started = false
             val startTick = ctl.pitchCurveStart
@@ -178,8 +179,22 @@ class PianoRollView(context: Context, val ctl: EditorController, val vp: Viewpor
                 val y = rulerH + (Viewport.MAX_TONE + 0.5f - pc[i] / 100f) * vp.keyH - vp.scrollY
                 if (!started) { path.moveTo(x, y); started = true } else path.lineTo(x, y)
             }
-            p.style = Paint.Style.STROKE; p.strokeWidth = 1.6f * d; p.color = Theme.withAlpha(Theme.accent2, 210)
+            p.style = Paint.Style.STROKE; p.strokeWidth = (if (pitchTool) 2.6f else 1.6f) * d; p.color = Theme.withAlpha(Theme.accent2, if (pitchTool) 255 else 210)
             c.drawPath(path, p); p.style = Paint.Style.FILL
+        }
+        if (tool == Tool.PITCH_POINTS) {
+            for (h in pitchHandles()) {
+                val x = xOf(h.tick); val y = yOfToneF(h.tone)
+                p.style = Paint.Style.FILL; p.color = if (h.auto) Theme.bg else Theme.accent2
+                c.drawCircle(x, y, 5.5f * d, p)
+                p.style = Paint.Style.STROKE; p.strokeWidth = 2f * d; p.color = if (h === dragHandle) Color.WHITE else Theme.accent2
+                c.drawCircle(x, y, 5.5f * d, p); p.style = Paint.Style.FILL
+            }
+        }
+        if (drawPath.size > 1) {
+            path.reset(); path.moveTo(drawPath[0], drawPath[1])
+            var k = 2; while (k + 1 < drawPath.size) { path.lineTo(drawPath[k], drawPath[k + 1]); k += 2 }
+            p.style = Paint.Style.STROKE; p.strokeWidth = 2.4f * d; p.color = Color.WHITE; c.drawPath(path, p); p.style = Paint.Style.FILL
         }
         // rubber band
         if (mode == Mode.RUBBER) {
@@ -258,7 +273,7 @@ class PianoRollView(context: Context, val ctl: EditorController, val vp: Viewpor
         (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * f).toInt())
 
     // ---------- touch ----------
-    private enum class Mode { NONE, CREATE, MOVE, RESIZE, RUBBER, PAN, SEEK, KEYS, MULTI, PHONEME }
+    private enum class Mode { NONE, CREATE, MOVE, RESIZE, RUBBER, PAN, SEEK, KEYS, MULTI, PHONEME, PPOINT, PDRAW, PTAP }
     private var mode = Mode.NONE
     private var downX = 0f; private var downY = 0f; private var lastX = 0f; private var lastY = 0f
     private var downTime = 0L
@@ -309,6 +324,9 @@ class PianoRollView(context: Context, val ctl: EditorController, val vp: Viewpor
                     e.y < rulerH -> Mode.SEEK
                     e.x < keysW -> Mode.KEYS
                     e.y > gridBottom -> Mode.PHONEME
+                    ctl.track.isAudio -> Mode.PAN
+                    tool == Tool.PITCH_POINTS -> startPitchPoint(e.x, e.y)
+                    tool == Tool.PITCH_DRAW -> startPitchDraw(e.x, e.y)
                     else -> startGrid(e.x, e.y)
                 }
                 if (mode == Mode.SEEK) seek(e.x)
@@ -316,7 +334,7 @@ class PianoRollView(context: Context, val ctl: EditorController, val vp: Viewpor
                 if (mode == Mode.MOVE || mode == Mode.RESIZE) { postDelayed(longPress, 550); longPressPosted = true }
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
-                if (mode == Mode.CREATE || mode == Mode.MOVE || mode == Mode.RESIZE) finishEdit()
+                if (mode == Mode.CREATE || mode == Mode.MOVE || mode == Mode.RESIZE || mode == Mode.PPOINT || mode == Mode.PDRAW) { drawPath.clear(); dragHandle = null; finishEdit() }
                 cancelLongPress2()
                 mode = Mode.MULTI
                 focusX = avgX(e); focusY = avgY(e)
@@ -338,6 +356,8 @@ class PianoRollView(context: Context, val ctl: EditorController, val vp: Viewpor
                     Mode.RESIZE -> if (moved) dragResize(e.x)
                     Mode.CREATE -> dragResize(e.x)
                     Mode.RUBBER -> { lastX = e.x; lastY = e.y; invalidate() }
+                    Mode.PPOINT -> if (moved) movePitchPoint(e.x, e.y)
+                    Mode.PDRAW -> drawPitch(e.x, e.y)
                     else -> {}
                 }
                 lastX = e.x; lastY = e.y
@@ -373,6 +393,7 @@ class PianoRollView(context: Context, val ctl: EditorController, val vp: Viewpor
                     Mode.PAN -> if (!moved && tool == Tool.PEN) ctl.clearSelection()
                     Mode.KEYS -> { if (!moved) previewKey(pressedKey); pressedKey = -1 }
                     Mode.PHONEME -> if (!moved) phonemeAt(e.x)?.let { onPhonemeTap?.invoke(it) }
+                    Mode.PPOINT, Mode.PDRAW, Mode.PTAP -> endPitch(e.x, e.y)
                     else -> {}
                 }
                 mode = Mode.NONE; invalidate()
@@ -393,7 +414,7 @@ class PianoRollView(context: Context, val ctl: EditorController, val vp: Viewpor
     }
 
     private fun startGrid(x: Float, y: Float): Mode {
-        if (tool == Tool.PAN) return Mode.PAN
+        if (tool == Tool.PAN || ctl.track.isAudio) return Mode.PAN
         val n = hitNote(x, y)
         if (n != null) {
             target = n
@@ -451,6 +472,140 @@ class PianoRollView(context: Context, val ctl: EditorController, val vp: Viewpor
 
     private fun finishEdit() {
         if (editStarted) { ctl.commit(); editStarted = false }
+    }
+
+    // ---------- pitch editing (OpenUtau-style pitch points + freehand pitch deviation) ----------
+    class PitchHandle(val note: Note, val index: Int, val tick: Float, val tone: Float, val auto: Boolean)
+    private var dragHandle: PitchHandle? = null
+    private val drawPath = ArrayList<Float>()
+    private var drawBase: com.vocabr.core.project.Curve? = null
+    private var lastDrawTick = 0; private var lastDrawDev = 0.0
+    private var lastPitchTapTime = 0L; private var lastPitchTapX = 0f; private var lastPitchTapY = 0f
+
+    fun yOfToneF(tone: Float) = rulerH + (Viewport.MAX_TONE + 0.5f - tone) * vp.keyH - vp.scrollY
+    fun toneFAt(y: Float) = Viewport.MAX_TONE + 0.5f - (y - rulerH + vp.scrollY) / vp.keyH
+
+    private fun prevAdjacent(n: Note): Note? {
+        val notes = ctl.notes
+        val i = notes.indexOf(n)
+        return notes.getOrNull(i - 1)?.takeIf { it.end >= n.position - 1 }
+    }
+
+    private fun pitchHandles(): List<PitchHandle> {
+        val axis = TimeAxis(ctl.project.bpm)
+        val out = ArrayList<PitchHandle>()
+        for (n in ctl.notes) {
+            val auto = n.pitchAuto || n.pitchPoints.isEmpty()
+            val pts = com.vocabr.core.render.RenderEngine.pitchPointsOf(n, prevAdjacent(n))
+            val startMs = axis.tickPosToMsPos(n.position)
+            pts.forEachIndexed { i, pp -> out.add(PitchHandle(n, i, axis.msPosToNonExactTickPos(startMs + pp.x).toFloat(), n.tone + (pp.y / 10).toFloat(), auto)) }
+        }
+        return out
+    }
+
+    /** Turns automatic portamento points into editable points of the note. */
+    private fun materialize(n: Note) {
+        if (!n.pitchAuto && n.pitchPoints.isNotEmpty()) return
+        val pts = com.vocabr.core.render.RenderEngine.pitchPointsOf(n, prevAdjacent(n)).map { it.copy() }
+        n.pitchPoints.clear()
+        if (pts.isEmpty()) {
+            n.pitchPoints.add(com.vocabr.core.project.PitchPoint(0.0, 0.0))
+            val durMs = TimeAxis(ctl.project.bpm).let { it.tickPosToMsPos(n.end) - it.tickPosToMsPos(n.position) }
+            n.pitchPoints.add(com.vocabr.core.project.PitchPoint(durMs, 0.0))
+        } else n.pitchPoints.addAll(pts)
+        n.pitchAuto = false
+    }
+
+    private fun hitHandle(x: Float, y: Float): PitchHandle? =
+        pitchHandles().filter { Math.hypot((xOf(it.tick) - x).toDouble(), (yOfToneF(it.tone) - y).toDouble()) < 18 * d }
+            .minByOrNull { Math.hypot((xOf(it.tick) - x).toDouble(), (yOfToneF(it.tone) - y).toDouble()) }
+
+    private fun startPitchPoint(x: Float, y: Float): Mode {
+        val now = System.currentTimeMillis()
+        val doubleTap = now - lastPitchTapTime < 350 && Math.abs(x - lastPitchTapX) < 30 * d && Math.abs(y - lastPitchTapY) < 30 * d
+        lastPitchTapTime = now; lastPitchTapX = x; lastPitchTapY = y
+        val h = hitHandle(x, y)
+        if (h != null && doubleTap) { deletePoint(h); lastPitchTapTime = 0; return Mode.NONE }
+        if (h != null) {
+            ctl.beginEdit(); editStarted = true
+            val auto = h.auto
+            materialize(h.note)
+            dragHandle = if (auto) pitchHandles().firstOrNull { it.note === h.note && it.index == h.index } else h
+            return Mode.PPOINT
+        }
+        if (doubleTap) { addPoint(x, y); lastPitchTapTime = 0; return Mode.NONE }
+        return Mode.PTAP
+    }
+
+    private fun addPoint(x: Float, y: Float) {
+        val tick = tickAt(x)
+        val n = ctl.notes.firstOrNull { tick >= it.position && tick < it.end }
+            ?: ctl.notes.minByOrNull { minOf(Math.abs(it.position - tick), Math.abs(it.end - tick)) } ?: return
+        ctl.beginEdit()
+        materialize(n)
+        val axis = TimeAxis(ctl.project.bpm)
+        val ms = axis.tickPosToMsPos(tick.toDouble()) - axis.tickPosToMsPos(n.position)
+        val pp = com.vocabr.core.project.PitchPoint(ms, ((toneFAt(y) - n.tone) * 10).toDouble())
+        val idx = n.pitchPoints.indexOfFirst { it.x > ms }.let { if (it < 0) n.pitchPoints.size else it }
+        n.pitchPoints.add(idx, pp)
+        ctl.commit(); invalidate()
+    }
+
+    private fun deletePoint(h: PitchHandle) {
+        ctl.beginEdit()
+        materialize(h.note)
+        if (h.index in h.note.pitchPoints.indices) h.note.pitchPoints.removeAt(h.index)
+        if (h.note.pitchPoints.size < 2) { h.note.pitchPoints.clear(); h.note.pitchAuto = true }
+        ctl.commit(); invalidate()
+    }
+
+    private fun movePitchPoint(x: Float, y: Float) {
+        val h = dragHandle ?: return
+        val n = h.note
+        val pts = n.pitchPoints
+        if (h.index !in pts.indices) return
+        val axis = TimeAxis(ctl.project.bpm)
+        var ms = axis.tickPosToMsPos(tickAt(x).toDouble()) - axis.tickPosToMsPos(n.position)
+        pts.getOrNull(h.index - 1)?.let { ms = maxOf(ms, it.x) }
+        pts.getOrNull(h.index + 1)?.let { ms = minOf(ms, it.x) }
+        pts[h.index].x = ms
+        pts[h.index].y = Math.round((toneFAt(y) - n.tone) * 100).toDouble() / 10.0
+        dragHandle = PitchHandle(n, h.index, axis.msPosToNonExactTickPos(axis.tickPosToMsPos(n.position) + ms).toFloat(), n.tone + (pts[h.index].y / 10).toFloat(), false)
+        invalidate()
+    }
+
+    private var drawPitchBase: FloatArray? = null
+
+    /** Pitch (cents) without the deviation curve, computed when the stroke starts. */
+    private fun basePitchCents(tick: Int): Double {
+        val pc = drawPitchBase ?: return ((ctl.notes.lastOrNull { it.position <= tick }?.tone ?: 60) * 100).toDouble()
+        val i = ((tick + 480) / 5).coerceIn(0, pc.size - 1)
+        return pc[i] - (drawBase?.sample(tick.toDouble()) ?: 0.0)
+    }
+
+    private fun startPitchDraw(x: Float, y: Float): Mode {
+        ctl.beginEdit(); editStarted = true
+        drawBase = com.vocabr.core.project.Curve("pitd", 0.0, -1200.0, 1200.0).also { it.copyFrom(ctl.track.pitd) }
+        drawPitchBase = try { com.vocabr.core.render.RenderEngine.computePitch(ctl.track, TimeAxis(ctl.project.bpm), -480, ctl.project.endTick + 3840) } catch (e: Exception) { null }
+        drawPath.clear(); drawPath.add(x); drawPath.add(y)
+        lastDrawTick = tickAt(x).toInt()
+        lastDrawDev = toneFAt(y) * 100.0 - basePitchCents(lastDrawTick)
+        ctl.track.pitd.set(lastDrawTick, lastDrawDev, lastDrawTick, lastDrawDev)
+        return Mode.PDRAW
+    }
+
+    private fun drawPitch(x: Float, y: Float) {
+        val tk = tickAt(x).toInt()
+        val dev = toneFAt(y) * 100.0 - basePitchCents(tk)
+        ctl.track.pitd.set(lastDrawTick, lastDrawDev, tk, dev)
+        lastDrawTick = tk; lastDrawDev = dev
+        drawPath.add(x); drawPath.add(y)
+        invalidate()
+    }
+
+    private fun endPitch(x: Float, y: Float) {
+        drawPath.clear(); drawBase = null; drawPitchBase = null; dragHandle = null
+        finishEdit()
     }
 
     private fun previewKey(tone: Int) {

@@ -216,4 +216,39 @@ class MobileUiTest {
         act.ctl.deleteTrack(act.ctl.project.tracks[0])
         assertEquals(1, act.ctl.project.tracks.size)
     }
+
+    @Test fun pitchPointsAndPitchDrawing() {
+        val act = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        act.newProject(); layout(act)
+        val roll = find(act.window.decorView) { it is PianoRollView } as PianoRollView
+        roll.vp.scrollY = (com.vocabr.app.ui.Viewport.MAX_TONE - 70) * roll.vp.keyH
+        act.ctl.beginEdit(); val n = act.ctl.addNote(0, 960, 64, "a"); act.ctl.commit()
+        roll.tool = PianoRollView.Tool.PITCH_POINTS
+        val x = roll.xOf(480f); val y = roll.yOf(65) + 5
+        var t0 = SystemClock.uptimeMillis()
+        touch(roll, MotionEvent.ACTION_DOWN, x, y, t0); touch(roll, MotionEvent.ACTION_UP, x, y, t0)
+        touch(roll, MotionEvent.ACTION_DOWN, x, y, t0); touch(roll, MotionEvent.ACTION_UP, x, y, t0)
+        assertFalse(n.pitchAuto)
+        assertEquals(3, n.pitchPoints.size)
+        assertTrue(n.pitchPoints[1].y > 5.0) // ~ +1 semitone (tenths)
+        // drag the new point down two semitones
+        val py = roll.yOfToneF(64 + (n.pitchPoints[1].y / 10).toFloat())
+        t0 = SystemClock.uptimeMillis() + 1000
+        touch(roll, MotionEvent.ACTION_DOWN, x, py, t0)
+        touch(roll, MotionEvent.ACTION_MOVE, x, py + roll.vp.keyH * 2, t0)
+        touch(roll, MotionEvent.ACTION_UP, x, py + roll.vp.keyH * 2, t0)
+        assertTrue(n.pitchPoints[1].y < -5.0)
+        act.ctl.undo(); assertTrue(act.ctl.notes[0].pitchPoints[1].y > 5.0)
+        // freehand pitch drawing writes the pitch deviation curve
+        roll.tool = PianoRollView.Tool.PITCH_DRAW
+        t0 = SystemClock.uptimeMillis() + 5000
+        touch(roll, MotionEvent.ACTION_DOWN, roll.xOf(100f), roll.yOf(64), t0)
+        touch(roll, MotionEvent.ACTION_MOVE, roll.xOf(500f), roll.yOf(66), t0)
+        touch(roll, MotionEvent.ACTION_UP, roll.xOf(800f), roll.yOf(66), t0)
+        assertFalse(act.ctl.track.pitd.isEmpty)
+        // finger at E4 row centre over an E4 note (+1 semitone point at 480) -> deviation stays within a few semitones
+        assertTrue(Math.abs(act.ctl.track.pitd.sample(100.0)) < 150)
+        idleUntil { act.ctl.pitchCurve != null }
+        layout(act); shot(act.window.decorView, "06-pitch")
+    }
 }
