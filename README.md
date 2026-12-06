@@ -11,7 +11,7 @@ do OpenUtau, muda o pitch/duração de cada sample (resampler PSOLA) e une os tr
 |---|---|
 | `core/` (Kotlin/JVM, sem dependência de Android) | todo o motor: voicebanks, phonemizers, resampler, wavtool, renderizador, projetos |
 | `core/.../voicebank` | **VoicebankManager / OtoParser**: `VoicebankLoader` (character.txt, character.yaml, prefix.map, oto.ini recursivo, `#Charset:`, Shift_JIS/UTF-8, wav ausente, NFD), `ZipArchive` (nomes Shift_JIS), `VoicebankInstaller` (ZIP com `install.txt`, pastas), `Voicebank.tryGetMappedOto` (subbanks por cor e faixa de pitch) |
-| `core/.../phonemizer` | **Phonemizer**: API, `PhonemizerRunner`, JA CV, JA VCV, JA CVVC, EN Arpasing (CMUdict), Default, detector do sistema fonético |
+| `core/.../phonemizer` | **Phonemizer**: API, `PhonemizerRunner`, JA CV, JA VCV, JA CVVC, EN Arpasing (CMUdict), EN ARPA+ (`SyllableBasedPhonemizer` + `ArpasingPlusPhonemizer`), Default, G2P (dicionário compacto + rede neural RNN-T do OpenUtau avaliada em Kotlin), detector do sistema fonético |
 | `core/.../audio` | **Resampler / AudioEngine**: `WavIO` (8/16/24/32-bit, float; escrita 16/24-bit), `Resample` (44.1↔48 kHz), `.frq` UTAU, YIN, `SampleBank` (cache LRU sob demanda), `PsolaResampler` |
 | `core/.../render` | **Renderer / Wavtool**: `RenderPlanner` (timing de fonemas), `RenderEngine` (curva de pitch, itens do resampler, caches por item e por frase, mix), `Wavtool` |
 | `core/.../project` | **ProjectManager**: modelo com várias faixas (`Track`: voz, phonemizer, notas, curvas, volume, mudo/solo), formato `.vocabr` v2 (JSON, abre também v1), importação UST, USTX e MIDI (faixas do USTX/MIDI viram faixas) |
@@ -26,15 +26,17 @@ Portados para Kotlin a partir do código-fonte (não apenas da documentação):
 - `Classic/VoicebankLoader.cs`, `Classic/VoiceBank.cs`, `Classic/ClassicSinger.cs` (leitura e mapeamento de aliases/subbanks);
 - `Api/Phonemizer.cs`, `Api/PhonemizerRunner.cs` (agrupamento de notas, vizinhos, *end pushback*);
 - `Plugin.Builtin/JapaneseVCVPhonemizer.cs` (JA VCV), `JapaneseCVVCPhonemizer.cs` (JA CVVC),
+  `SyllableBasedPhonemizer.cs` + `ArpasingPlusPhonemizer.cs` (EN ARPA+, autor Cadlaxa, com fallbacks, `arpasing.yaml` e alternativas automáticas),
   `ArpasingPhonemizer.cs` + `PhonemeBasedPhonemizer.cs` + `LatinDiphonePhonemizer.cs` (EN ARPA), `DefaultPhonemizer.cs`;
 - `Ustx/UPhoneme.cs` (duração, preutterance/overlap automáticos, envelope de crossfade);
 - `Classic/ResamplerItem.cs` (offset puxado, *skip over*, duração requerida, amostragem do pitch);
 - `Render/Worldline.cs` (regras de esticamento consoante/vogal e ganho automático "P");
 - `Render/RenderPhrase.cs` (curva de pitch: notas, vibrato, pontos de pitch, PITD), `Ustx/UNote.cs` (vibrato);
 - `Classic/SharpWavtool.cs` (concatenação, envelopes e alinhamento de fase "convergence");
-- dicionário CMUdict usado pelo `ArpabetG2p` (`G2p/Data/g2p-arpabet.zip`, licença BSD da CMU);
+- dicionários e modelos G2P de `G2p/Data/g2p-arpabet.zip` e `g2p-arpabet-plus.zip` (CMUdict, licença BSD da CMU); os pesos ONNX são lidos
+  por um decodificador protobuf próprio e a rede (LSTMs + camada conjunta) é avaliada em Kotlin — validado contra o onnxruntime;
 - fixtures de teste `OpenUtau.Test/Files/{ja_cv,ja_vcv,ja_cvvc,en_arpa}` (apenas oto.ini/character, sem áudio) e os casos de
-  `JaVcvTest`, `JaCvvcTest`, `EnArpaTest` — os testes portados produzem exatamente os aliases esperados pelo OpenUtau.
+  `JaVcvTest`, `JaCvvcTest`, `EnArpaTest`, `EnArpaPlusTest` (fixture `en_arpa-plus`) — os testes portados produzem exatamente os aliases esperados pelo OpenUtau.
 
 O OpenUtau não tem uma classe "JA CV": bancos CV são cantados com o Default ou com o JA VCV, que cai do `"a か"` para `"か"`.
 O `JapaneseCVPhonemizer` torna esse comportamento explícito (`"- CV"` no início de frase, `"* V"` para vogal após vogal,
@@ -83,9 +85,10 @@ fonético, canta uma melodia, confere o pitch de cada nota e grava `core/build/r
 
 - Resampler: PSOLA no domínio do tempo. Não há vocoder WORLD/worldline nem resamplers externos (`.exe`) do UTAU;
   flags de resampler além de gênero/respiração/volume/peak não são interpretadas.
-- Phonemizers implementados: JA CV, JA VCV, JA CVVC, EN Arpasing e Default. O "JA VCV & CVVC" (presamp.ini),
-  os demais idiomas do OpenUtau, DiffSinger/ENUNU/Voicevox não foram portados. Palavras inglesas fora do CMUdict
-  não são previstas (o OpenUtau usa um modelo ONNX) — use a dica fonética.
+- Phonemizers implementados: JA CV, JA VCV, JA CVVC, EN Arpasing, EN ARPA+ e Default. O "JA VCV & CVVC" (presamp.ini),
+  os demais idiomas do OpenUtau, DiffSinger/ENUNU/Voicevox não foram portados.
+- EN ARPA+: a migração de versões do `arpasing.yaml` e a observação de alterações no arquivo não foram portadas (o arquivo
+  do voicebank é lido ao carregar a voz). Letras com maiúsculas são consultadas em minúsculas no dicionário.
 - Sem mudança de andamento no meio da música (o motor suporta, a UI não). Mixagem em mono (sem pan por faixa).
 - Mod+ (`.frq` aplicado à curva de pitch), curvas de tensão/voicing e expressões personalizadas não implementadas.
 - Importação USTX lê andamento inicial, compasso, faixas, notas, vibrato, pontos de pitch e overrides (o cantor de cada faixa não é mapeado; escolha a voz no painel de faixas).

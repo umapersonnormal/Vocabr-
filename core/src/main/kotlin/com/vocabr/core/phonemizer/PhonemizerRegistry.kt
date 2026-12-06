@@ -10,6 +10,7 @@ object PhonemizerRegistry {
         Info("ja-vcv", "JA VCV", "Japanese VCV (連続音)", "JA") { JapaneseVCVPhonemizer() },
         Info("ja-cvvc", "JA CVVC", "Japanese CVVC", "JA") { JapaneseCVVCPhonemizer() },
         Info("en-arpa", "EN ARPA", "English Arpasing (CMUdict)", "EN") { ArpasingPhonemizer() },
+        Info("en-arpa-plus", "EN ARPA+", "English Arpasing+ (Cadlaxa)", "EN") { ArpasingPlusPhonemizer() },
         Info("default", "DEFAULT", "Default (letra = alias)", null) { DefaultPhonemizer() },
     )
 
@@ -25,6 +26,7 @@ object PhonemizerRegistry {
             "JapaneseCVVCPhonemizer" -> byId("ja-cvvc")
             "JapanesePresampPhonemizer" -> null // resolved by analysis
             "ArpasingPhonemizer" -> byId("en-arpa")
+            "ArpasingPlusPhonemizer" -> byId("en-arpa-plus")
             "DefaultPhonemizer" -> byId("default")
             else -> null
         }

@@ -1,6 +1,5 @@
 package com.vocabr.core.phonemizer
 
-import java.util.zip.GZIPInputStream
 
 /** CMUdict-based ARPAbet dictionary. Port of OpenUtau ArpabetG2p dictionary part (the ONNX OOV predictor is not ported). */
 object ArpabetG2p {
@@ -13,45 +12,21 @@ object ArpabetG2p {
         "t" to "stop", "th" to "fricative", "uh" to "vowel", "uw" to "vowel", "v" to "fricative", "w" to "semivowel",
         "y" to "semivowel", "z" to "fricative", "zh" to "fricative",
     )
-    @Volatile private var dict: Map<String, Array<String>>? = null
-
-    private fun load(): Map<String, Array<String>> {
-        dict?.let { return it }
-        synchronized(this) {
-            dict?.let { return it }
-            val m = HashMap<String, Array<String>>(140000)
-            val stream = ArpabetG2p::class.java.getResourceAsStream("/com/vocabr/core/g2p/cmudict-arpabet.txt.gz")
-            if (stream != null) {
-                GZIPInputStream(stream).bufferedReader(Charsets.UTF_8).useLines { lines ->
-                    for (line in lines) {
-                        if (line.startsWith(";;;")) continue
-                        val parts = line.trim().split("  ")
-                        if (parts.size != 2) continue
-                        val g = parts[0].lowercase()
-                        if (m.containsKey(g)) continue
-                        m[g] = parts[1].split(' ').map { it.lowercase().trimEnd('0', '1', '2', '3', '4', '5', '6', '7', '8', '9') }.toTypedArray()
-                    }
-                }
-            }
-            dict = m
-            return m
-        }
-    }
-
     fun isValidSymbol(s: String) = symbols.containsKey(s)
     fun isVowel(s: String) = symbols[s] == "vowel"
     fun isGlide(s: String) = symbols[s] == "semivowel" || symbols[s] == "liquid"
     private val punct = Regex("^\\p{P}$")
+    /** CMUdict lookup, then OpenUtau's neural G2P for words missing from the dictionary. */
     fun query(word: String): Array<String>? {
         if (word.isEmpty() || punct.matches(word)) return null
-        return load()[word]?.clone()
+        return ArpabetOovG2p.query(word)
     }
 }
 
 /**
  * Port of OpenUtau PhonemeBasedPhonemizer + LatinDiphonePhonemizer + ArpasingPhonemizer ("EN ARPA").
  * Words are converted with CMUdict to ARPAbet; aliases are diphones "prev cur" with vowel fallbacks and "- cur".
- * Limitation: words missing from CMUdict are not predicted (OpenUtau uses an ONNX model); use a phonetic hint.
+ * Words missing from CMUdict are predicted with OpenUtau's G2P network (see [RnntG2pModel]).
  */
 class ArpasingPhonemizer : Phonemizer() {
     override val id = "en-arpa"

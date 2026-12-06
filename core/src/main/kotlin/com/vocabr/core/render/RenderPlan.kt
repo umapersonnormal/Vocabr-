@@ -78,9 +78,7 @@ object RenderPlanner {
         val byId = notes.associateBy { it.id }
         val input = notes.map { n ->
             PhonemizerRunner.InputNote(n.id, n.position, n.duration, n.tone, n.lyric, n.phoneticHint,
-                listOf(PhonemeAttributes(0, Math.pow(2.0, 1.0 - n.velocity / 100.0), 0, null, n.voiceColor),
-                    PhonemeAttributes(1, Math.pow(2.0, 1.0 - n.velocity / 100.0), 0, null, n.voiceColor),
-                    PhonemeAttributes(2, Math.pow(2.0, 1.0 - n.velocity / 100.0), 0, null, n.voiceColor)))
+                List(16) { i -> PhonemeAttributes(i, Math.pow(2.0, 1.0 - n.velocity / 100.0), 0, null, n.voiceColor) })
         }
         phonemizer.context = PhonemizerContext(velocity = track.defaultVelocity)
         val results = PhonemizerRunner.run(input, phonemizer, voicebank, axis)

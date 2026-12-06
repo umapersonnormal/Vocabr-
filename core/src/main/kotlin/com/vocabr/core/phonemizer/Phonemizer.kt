@@ -72,6 +72,8 @@ abstract class Phonemizer {
     ): PhonemizerResult
 
     protected fun msToTick(ms: Double): Int = timeAxis.msPosToTickPos(ms)
+    protected val bpm: Double get() = timeAxis.bpmAtTick(0)
+    protected val singerOrNull: Voicebank? get() = if (this::singer.isInitialized) singer else null
     protected fun tickToMs(tick: Int): Double = timeAxis.tickPosToMsPos(tick)
 
     fun parentConsonantStretchRatio(): Double = Math.pow(2.0, 1.0 - context.velocity / 100.0)
