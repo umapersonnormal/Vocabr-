@@ -14,8 +14,8 @@ do OpenUtau, muda o pitch/duração de cada sample (resampler PSOLA) e une os tr
 | `core/.../phonemizer` | **Phonemizer**: API, `PhonemizerRunner`, JA CV, JA VCV, JA CVVC, EN Arpasing (CMUdict), Default, detector do sistema fonético |
 | `core/.../audio` | **Resampler / AudioEngine**: `WavIO` (8/16/24/32-bit, float; escrita 16/24-bit), `Resample` (44.1↔48 kHz), `.frq` UTAU, YIN, `SampleBank` (cache LRU sob demanda), `PsolaResampler` |
 | `core/.../render` | **Renderer / Wavtool**: `RenderPlanner` (timing de fonemas), `RenderEngine` (curva de pitch, itens do resampler, caches por item e por frase, mix), `Wavtool` |
-| `core/.../project` | **ProjectManager**: modelo, formato `.vocabr` (JSON), importação UST, USTX e MIDI |
-| `app/` (Android, Kotlin, framework puro) | **UserInterface / PianoRoll**: tela inicial, biblioteca de vozes, editor (piano roll por toque, faixa de curvas, painel de propriedades, editor de fonemas), reprodução (AudioTrack), configurações |
+| `core/.../project` | **ProjectManager**: modelo com várias faixas (`Track`: voz, phonemizer, notas, curvas, volume, mudo/solo), formato `.vocabr` v2 (JSON, abre também v1), importação UST, USTX e MIDI (faixas do USTX/MIDI viram faixas) |
+| `app/` (Android, Kotlin, framework puro) | **UserInterface / PianoRoll**: tela inicial, biblioteca de vozes, editor (painel de faixas com voz/phonemizer/mudo/solo/volume por faixa, piano roll por toque, faixa de curvas, painel de propriedades, editor de fonemas), reprodução (AudioTrack), configurações |
 | `buildSrc/` | empacotamento do APK sem Android Gradle Plugin (manifesto binário, resources.arsc, assinatura apksig v2) |
 | `testing/androidx-test-monitor` | build local (só para testes) do androidx.test:monitor exigido pelo Robolectric |
 
@@ -52,7 +52,7 @@ quando o banco tem esse alias, como o Kasane Teto 単独音).
    gênero (formantes), respiração, volume e normalização automática;
 5. `Wavtool`: posiciona cada segmento em `posição − preutterance`, aplica o envelope, soma as sobreposições e
    alinha a fase da fundamental entre segmentos;
-6. mix das frases com curva de dinâmica (DYN) e volume; exportação WAV PCM 16/24-bit, 44.1/48 kHz.
+6. mix das frases de cada faixa com curva de dinâmica (DYN) e volume da faixa; mix das faixas audíveis (mudo/solo); exportação WAV PCM 16/24-bit, 44.1/48 kHz.
 
 Caches: análise de cada WAV (LRU por memória, f0 do YIN persistido no cache do app), saída de cada item do resampler
 e de cada frase (hash dos parâmetros) — editar uma nota re-renderiza só a frase afetada.
@@ -86,9 +86,9 @@ fonético, canta uma melodia, confere o pitch de cada nota e grava `core/build/r
 - Phonemizers implementados: JA CV, JA VCV, JA CVVC, EN Arpasing e Default. O "JA VCV & CVVC" (presamp.ini),
   os demais idiomas do OpenUtau, DiffSinger/ENUNU/Voicevox não foram portados. Palavras inglesas fora do CMUdict
   não são previstas (o OpenUtau usa um modelo ONNX) — use a dica fonética.
-- Uma trilha por projeto; sem mudança de andamento no meio da música (o motor suporta, a UI não).
+- Sem mudança de andamento no meio da música (o motor suporta, a UI não). Mixagem em mono (sem pan por faixa).
 - Mod+ (`.frq` aplicado à curva de pitch), curvas de tensão/voicing e expressões personalizadas não implementadas.
-- Importação USTX lê andamento inicial, compasso, notas, vibrato, pontos de pitch e overrides da primeira trilha.
+- Importação USTX lê andamento inicial, compasso, faixas, notas, vibrato, pontos de pitch e overrides (o cantor de cada faixa não é mapeado; escolha a voz no painel de faixas).
 - O APK não foi executado em um aparelho/emulador real neste ambiente (sem imagens do emulador); a UI foi
   exercitada com Robolectric (framework Android real na JVM) e o APK foi validado estruturalmente.
 - Voicebanks de terceiros não são distribuídos; o banco usado na validação (Kasane Teto 単独音) proíbe redistribuição.

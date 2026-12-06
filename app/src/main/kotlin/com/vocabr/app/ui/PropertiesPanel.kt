@@ -85,7 +85,7 @@ class PropertiesPanel(val c: Context, val ctl: EditorController, val onChanged: 
             addView(Ui.switch(c, t("auto_portamento"), n.pitchAuto) { on -> ctl.beginEdit(); notes.forEach { it.pitchAuto = on }; ctl.commit() })
             addView(Ui.button(c, t("reset_pitch"), icon = Icon.CURVE) {
                 ctl.beginEdit(); notes.forEach { it.pitchPoints.clear(); it.pitchAuto = true }
-                ctl.project.pitd.reset(notes.minOf { it.position }, notes.maxOf { it.end }); ctl.commit(); rebuild()
+                ctl.track.pitd.reset(notes.minOf { it.position }, notes.maxOf { it.end }); ctl.commit(); rebuild()
             }, Ui.lp().apply { topMargin = Ui.dp(c, 6f) })
         }
         section("phonemes", t("phoneme_editor")) {

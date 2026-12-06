@@ -89,9 +89,10 @@ class MobileUiTest {
         act.ctl.setVoicebank("synthetic-cv")
         idleUntil { act.ctl.voicebank != null }
         layout(act)
-        assertEquals("ja-cv", act.ctl.project.phonemizerId)
+        assertEquals("ja-cv", act.ctl.track.phonemizerId)
         val roll = find(act.window.decorView) { it is PianoRollView } as PianoRollView
         assertTrue(roll.width > 0 && roll.height > 0)
+        roll.vp.scrollY = (com.vocabr.app.ui.Viewport.MAX_TONE - 70) * roll.vp.keyH
 
         // tap to create three notes, drag the last one up one semitone
         val y = roll.yOf(67) + 5
@@ -103,20 +104,20 @@ class MobileUiTest {
             t0 += 1000
             SystemClock.sleep(400)
         }
-        assertEquals(3, act.ctl.project.notes.size)
-        act.ctl.setLyrics(act.ctl.project.notes.first(), "か な ら")
-        assertEquals(listOf("か", "な", "ら"), act.ctl.project.notes.map { it.lyric })
+        assertEquals(3, act.ctl.notes.size)
+        act.ctl.setLyrics(act.ctl.notes.first(), "か な ら")
+        assertEquals(listOf("か", "な", "ら"), act.ctl.notes.map { it.lyric })
         // move
-        val n2 = act.ctl.project.notes[2]
+        val n2 = act.ctl.notes[2]
         val x2 = roll.xOf(n2.position + 60f); val y2 = roll.yOf(n2.tone) + 5
         val td = SystemClock.uptimeMillis()
         touch(roll, MotionEvent.ACTION_DOWN, x2, y2, td)
         touch(roll, MotionEvent.ACTION_MOVE, x2, y2 - roll.vp.keyH, td)
         touch(roll, MotionEvent.ACTION_UP, x2, y2 - roll.vp.keyH, td)
-        assertEquals(67, act.ctl.project.notes[2].tone)
+        assertEquals(67, act.ctl.notes[2].tone)
         // undo / redo
-        act.ctl.undo(); assertEquals(66, act.ctl.project.notes[2].tone)
-        act.ctl.redo(); assertEquals(67, act.ctl.project.notes[2].tone)
+        act.ctl.undo(); assertEquals(66, act.ctl.notes[2].tone)
+        act.ctl.redo(); assertEquals(67, act.ctl.notes[2].tone)
 
         // phonemes and background render
         idleUntil { act.ctl.plan?.phonemes?.size == 3 && !act.ctl.rendering && act.ctl.audio != null }
@@ -124,7 +125,7 @@ class MobileUiTest {
         val audio = act.ctl.audio!!
         assertTrue(audio.samples.size > 44100)
         assertTrue(audio.samples.any { Math.abs(it) > 0.05f })
-        act.ctl.select(listOf(act.ctl.project.notes[1].id))
+        act.ctl.select(listOf(act.ctl.notes[1].id))
         layout(act)
         shot(act.window.decorView, "03-editor")
 
@@ -132,8 +133,8 @@ class MobileUiTest {
         val f = act.ctl.save()
         assertTrue(f.isFile)
         act.openProjectFile(f)
-        assertEquals(3, act.ctl.project.notes.size)
-        assertEquals("ら", act.ctl.project.notes[2].lyric)
+        assertEquals(3, act.ctl.notes.size)
+        assertEquals("ら", act.ctl.notes[2].lyric)
     }
 
     /** Real voicebank supplied by the user (not in the repository): import, phonemize, render, properties panel. */
@@ -147,18 +148,18 @@ class MobileUiTest {
         act.newProject()
         act.ctl.setVoicebank(id)
         idleUntil { act.ctl.voicebank != null }
-        assertEquals("ja-cv", act.ctl.project.phonemizerId)
+        assertEquals("ja-cv", act.ctl.track.phonemizerId)
         val p = act.ctl.project
         act.ctl.beginEdit()
         var pos = 0
-        for ((tone, l) in listOf(67 to "ka", 69 to "sa", 71 to "ne", 72 to "te", 74 to "to", 72 to "a")) { p.addNote(pos, 480, tone, l); pos += 480 }
-        p.notes.last().duration = 960; p.notes.last().vibrato.length = 70.0
+        for ((tone, l) in listOf(67 to "ka", 69 to "sa", 71 to "ne", 72 to "te", 74 to "to", 72 to "a")) { act.ctl.addNote(pos, 480, tone, l); pos += 480 }
+        act.ctl.notes.last().duration = 960; act.ctl.notes.last().vibrato.length = 70.0
         act.ctl.commit()
         idleUntil(60000) { act.ctl.plan?.phonemes?.size == 6 && !act.ctl.rendering && act.ctl.audio != null }
         assertEquals(listOf("- か", "さ", "ね", "て", "と", "* あ"), act.ctl.plan!!.phonemes.map { it.phoneme })
         assertTrue(act.ctl.plan!!.missing.isEmpty())
         assertTrue(act.ctl.audio!!.samples.any { Math.abs(it) > 0.1f })
-        act.ctl.select(listOf(p.notes[1].id))
+        act.ctl.select(listOf(act.ctl.notes[1].id))
         val toggle = find(act.window.decorView) { it.contentDescription == "Propriedades" }!!
         toggle.performClick()
         layout(act)
@@ -166,5 +167,53 @@ class MobileUiTest {
         layout(act)
         shot(act.window.decorView, "04-real-voicebank-properties")
         assertTrue(texts(act.window.decorView).any { it == "さ" })
+    }
+
+    @Test fun multipleTracks() {
+        org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences("vocabr", 0).edit().putString("lang", "pt-BR").commit()
+        val act = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        SyntheticVoicebank.create(File(act.app.libraryDir, "synthetic-a"), "cv", 220.0, "Voz A")
+        SyntheticVoicebank.create(File(act.app.libraryDir, "synthetic-b"), "cv", 300.0, "Voz B")
+        act.newProject()
+        act.ctl.setVoicebank("synthetic-a")
+        idleUntil { act.ctl.voicebank?.name == "Voz A" }
+        layout(act)
+        val first = act.ctl.track
+        act.ctl.beginEdit(); for (i in 0 until 4) act.ctl.addNote(i * 480, 480, 60 + i * 2, "ら"); act.ctl.commit()
+        // "+ Adicionar faixa"
+        val add = find(act.window.decorView) { it.contentDescription == "Adicionar faixa" }!!
+        add.performClick()
+        assertEquals(2, act.ctl.project.tracks.size)
+        val second = act.ctl.track
+        assertNotSame(first, second)
+        assertEquals("synthetic-a", second.voicebankId)
+        act.ctl.setVoicebank("synthetic-b")
+        idleUntil { act.ctl.voicebank?.name == "Voz B" }
+        assertEquals(0, act.ctl.notes.size)
+        act.ctl.beginEdit(); for (i in 0 until 4) act.ctl.addNote(i * 480, 480, 67 + i, "あ"); act.ctl.commit()
+        assertEquals(4, first.notes.size); assertEquals(4, second.notes.size)
+        idleUntil(30000) { act.ctl.planOf(first) != null && act.ctl.planOf(second) != null && !act.ctl.rendering && act.ctl.audio != null }
+        val mix = act.ctl.audio!!
+        assertTrue(mix.samples.any { Math.abs(it) > 0.05f })
+        // mute / solo / rename / move / undo
+        act.ctl.setTrackMute(second, true); assertTrue(second.mute)
+        act.ctl.setTrackSolo(second, true); assertTrue(second.solo); assertFalse(second.mute)
+        act.ctl.renameTrack(second, "Harmonia")
+        act.ctl.moveTrack(second, -1)
+        assertEquals("Harmonia", act.ctl.project.tracks[0].name)
+        act.ctl.undo(); assertEquals("Faixa 1", act.ctl.project.tracks[0].name)
+        act.ctl.redo()
+        act.ctl.setTrackSolo(act.ctl.project.tracks[0], false)
+        act.ctl.selectTrack(act.ctl.project.tracks[1])
+        assertEquals(4, act.ctl.notes.size)
+        idleUntil(30000) { !act.ctl.rendering && act.ctl.audio != null }
+        layout(act)
+        shot(act.window.decorView, "05-tracks")
+        val f = act.ctl.save()
+        act.openProjectFile(f)
+        assertEquals(listOf("Harmonia", "Faixa 1"), act.ctl.project.tracks.map { it.name })
+        idleUntil { act.ctl.voicebankOf(act.ctl.project.tracks[0])?.name == "Voz B" && act.ctl.voicebankOf(act.ctl.project.tracks[1])?.name == "Voz A" }
+        act.ctl.deleteTrack(act.ctl.project.tracks[0])
+        assertEquals(1, act.ctl.project.tracks.size)
     }
 }

@@ -34,7 +34,7 @@ class ExpressionLaneView(context: Context, val ctl: EditorController, val vp: Vi
     private fun yOf(v: Double) = (height - 6 * d - ((v - kind.min) / (kind.max - kind.min)) * (height - 12 * d)).toFloat()
     private fun valueAt(y: Float) = (kind.min + (height - 6 * d - y) / (height - 12 * d) * (kind.max - kind.min)).coerceIn(kind.min, kind.max)
 
-    private fun curve(): Curve? = when (kind) { Kind.PITD -> ctl.project.pitd; Kind.DYN -> ctl.project.dyn; else -> null }
+    private fun curve(): Curve? = when (kind) { Kind.PITD -> ctl.track.pitd; Kind.DYN -> ctl.track.dyn; else -> null }
     private fun noteValue(n: Note) = when (kind) { Kind.VEL -> n.velocity; Kind.VOL -> n.volume; Kind.MOD -> n.modulation; else -> 0.0 }
     private fun setNoteValue(n: Note, v: Double) { when (kind) { Kind.VEL -> n.velocity = v; Kind.VOL -> n.volume = v; Kind.MOD -> n.modulation = v; else -> {} } }
 
@@ -64,7 +64,7 @@ class ExpressionLaneView(context: Context, val ctl: EditorController, val vp: Vi
             }
             p.style = Paint.Style.STROKE; p.strokeWidth = 2 * d; p.color = Theme.accent2; c.drawPath(path, p); p.style = Paint.Style.FILL
         } else {
-            for (n in ctl.project.notes) {
+            for (n in ctl.notes) {
                 val x0 = xOf(n.position.toFloat()); val x1 = xOf(n.end.toFloat())
                 if (x1 < keysW || x0 > w) continue
                 val y = yOf(noteValue(n))
@@ -103,7 +103,7 @@ class ExpressionLaneView(context: Context, val ctl: EditorController, val vp: Vi
             if (eraser) cv.reset(minOf(t0, t1) - 5, maxOf(t0, t1) + 5) else cv.set(t0, v0, t1, v1)
         } else {
             val a = minOf(t0, t1); val b = maxOf(t0, t1)
-            for (n in ctl.project.notes) if (n.end > a && n.position <= b) {
+            for (n in ctl.notes) if (n.end > a && n.position <= b) {
                 val v = if (eraser) kind.def else if (b == a) v1 else v0 + (v1 - v0) * ((n.position + n.duration / 2).coerceIn(a, b) - t0).toDouble() / (t1 - t0).let { if (it == 0) 1 else it }
                 setNoteValue(n, Math.round(v.coerceIn(kind.min, kind.max)).toDouble())
             }

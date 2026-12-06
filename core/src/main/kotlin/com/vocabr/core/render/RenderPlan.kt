@@ -7,6 +7,7 @@ import com.vocabr.core.phonemizer.PhonemizerContext
 import com.vocabr.core.phonemizer.PhonemizerRunner
 import com.vocabr.core.project.Note
 import com.vocabr.core.project.Project
+import com.vocabr.core.project.Track
 import com.vocabr.core.voicebank.Oto
 import com.vocabr.core.voicebank.Voicebank
 
@@ -55,6 +56,7 @@ class RPhoneme(
 
 class RenderPlan(
     val project: Project,
+    val track: Track,
     val voicebank: Voicebank,
     val axis: TimeAxis,
     val phonemes: List<RPhoneme>,
@@ -66,10 +68,13 @@ class RenderPlan(
 }
 
 object RenderPlanner {
-    fun plan(project: Project, voicebank: Voicebank, phonemizer: Phonemizer): RenderPlan {
+    /** Plans the first track (convenience for single-track projects). */
+    fun plan(project: Project, voicebank: Voicebank, phonemizer: Phonemizer): RenderPlan = plan(project, project.tracks[0], voicebank, phonemizer)
+
+    fun plan(project: Project, track: Track, voicebank: Voicebank, phonemizer: Phonemizer): RenderPlan {
         val axis = TimeAxis(project.bpm)
-        project.sortNotes()
-        val notes = project.notes.toList()
+        track.sortNotes()
+        val notes = track.notes.toList()
         val byId = notes.associateBy { it.id }
         val input = notes.map { n ->
             PhonemizerRunner.InputNote(n.id, n.position, n.duration, n.tone, n.lyric, n.phoneticHint,
@@ -77,7 +82,7 @@ object RenderPlanner {
                     PhonemeAttributes(1, Math.pow(2.0, 1.0 - n.velocity / 100.0), 0, null, n.voiceColor),
                     PhonemeAttributes(2, Math.pow(2.0, 1.0 - n.velocity / 100.0), 0, null, n.voiceColor)))
         }
-        phonemizer.context = PhonemizerContext(velocity = project.defaultVelocity)
+        phonemizer.context = PhonemizerContext(velocity = track.defaultVelocity)
         val results = PhonemizerRunner.run(input, phonemizer, voicebank, axis)
         val list = ArrayList<RPhoneme>()
         for (g in results) {
@@ -106,7 +111,7 @@ object RenderPlanner {
             cur.add(p)
         }
         if (cur.isNotEmpty()) phrases.add(cur)
-        return RenderPlan(project, voicebank, axis, list, phrases)
+        return RenderPlan(project, track, voicebank, axis, list, phrases)
     }
 
     private fun validateDuration(p: RPhoneme, axis: TimeAxis) {

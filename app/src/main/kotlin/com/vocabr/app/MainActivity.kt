@@ -111,7 +111,7 @@ class MainActivity : Activity() {
     }
 
     fun confirmUnsaved(then: () -> Unit) {
-        if (!ctl.dirty || ctl.project.notes.isEmpty()) { then(); return }
+        if (!ctl.dirty || ctl.project.tracks.all { it.notes.isEmpty() }) { then(); return }
         Ui.dialog(this).setTitle(ctl.project.name).setMessage(t("unsaved_changes"))
             .setPositiveButton(t("save")) { _, _ -> try { ctl.save() } catch (e: Exception) {}; then() }
             .setNeutralButton(t("dont_save")) { _, _ -> app.autosaveFile.delete(); then() }
@@ -143,7 +143,7 @@ class MainActivity : Activity() {
     fun pickImportFile() = startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "*/*" }, REQ_IMPORT)
 
     fun exportWav() {
-        if (ctl.project.notes.isEmpty()) { Ui.toast(this, t("nothing_to_render")); return }
+        if (ctl.project.tracks.all { it.notes.isEmpty() }) { Ui.toast(this, t("nothing_to_render")); return }
         startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE); type = "audio/wav"; putExtra(Intent.EXTRA_TITLE, ctl.project.name + ".wav")
         }, REQ_EXPORT_WAV)
@@ -279,8 +279,10 @@ class MainActivity : Activity() {
                     }
                 }
                 if (p.name == "Novo projeto") p.name = displayName(uri).substringBeforeLast('.')
-                p.voicebankId = p.voicebankId?.takeIf { File(app.libraryDir, it).isDirectory } ?: ctl.voicebank?.id ?: app.lastVoicebank
-                if (p.phonemizerId == null && p.voicebankId == ctl.voicebank?.id) p.phonemizerId = ctl.project.phonemizerId
+                for (t in p.tracks) {
+                    t.voicebankId = t.voicebankId?.takeIf { File(app.libraryDir, it).isDirectory } ?: ctl.voicebank?.id ?: app.lastVoicebank
+                    if (t.phonemizerId == null && t.voicebankId == ctl.voicebank?.id) t.phonemizerId = ctl.track.phonemizerId
+                }
                 app.runOnMain { ctl.load(p, null); ctl.beginEdit(); ctl.commit(false); showEditor() }
             } catch (e: Exception) {
                 app.runOnMain { Ui.toast(this, t("open_failed") + ": " + (e.message ?: "")) }

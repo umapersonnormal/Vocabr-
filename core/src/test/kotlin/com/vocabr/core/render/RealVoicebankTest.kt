@@ -33,9 +33,9 @@ class RealVoicebankTest {
         val p = Project(); p.bpm = 120.0
         val melody = listOf(60 to "か", 62 to "さ", 64 to "ね", 65 to "て", 67 to "と", 67 to "う", 65 to "た", 64 to "う", 62 to "よ", 60 to "ra")
         var pos = 0
-        for ((tone, l) in melody) { p.addNote(pos, 480, tone, l); pos += 480 }
-        p.notes.last().duration = 960
-        p.notes.last().vibrato.length = 60.0
+        for ((tone, l) in melody) { p.addNote(p.tracks[0], pos, 480, tone, l); pos += 480 }
+        p.tracks[0].notes.last().duration = 960
+        p.tracks[0].notes.last().vibrato.length = 60.0
         val plan = RenderPlanner.plan(p, vb, PhonemizerRegistry.create(report.phonemizerId))
         println("aliases: " + plan.phonemes.joinToString { "${it.phoneme}[pre=${"%.1f".format(it.preutter)} ov=${"%.1f".format(it.overlap)}]" })
         assertTrue(plan.missing.isEmpty())
@@ -46,7 +46,7 @@ class RealVoicebankTest {
         assertTrue(AudioChecks.allFinite(r.samples))
         assertTrue(AudioChecks.rms(r.samples) > 0.02)
         val off = (-r.startMs * 44.1).toInt()
-        for ((i, n) in p.notes.withIndex()) {
+        for ((i, n) in p.tracks[0].notes.withIndex()) {
             val s = off + (n.position / 960.0 * 44100).toInt() + 6000
             val e = off + (n.end / 960.0 * 44100).toInt() - 4000
             val tone = AudioChecks.medianTone(r.samples, s, e)

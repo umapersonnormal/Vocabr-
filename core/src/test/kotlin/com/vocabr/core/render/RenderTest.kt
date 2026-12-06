@@ -26,7 +26,7 @@ class RenderTest {
     private fun project(vararg notes: Triple<Int, Int, String>): Project {
         val p = Project(); p.bpm = 120.0
         var pos = 0
-        for ((tone, dur, lyric) in notes) { p.addNote(pos, dur, tone, lyric); pos += dur }
+        for ((tone, dur, lyric) in notes) { p.addNote(p.tracks[0], pos, dur, tone, lyric); pos += dur }
         return p
     }
 
@@ -72,11 +72,11 @@ class RenderTest {
     @Test fun cacheReusesUnchangedPhrases() {
         val vb = VoicebankLoader.load(bankDir)
         val p = project(Triple(60, 480, "か"), Triple(62, 480, "な"))
-        p.addNote(1920, 480, 64, "ら")
+        p.addNote(p.tracks[0], 1920, 480, 64, "ら")
         val e = engine()
         val r1 = e.render(RenderPlanner.plan(p, vb, JapaneseCVPhonemizer()))
         assertEquals(2, r1.phrasesRendered)
-        p.notes.last().tone = 65
+        p.tracks[0].notes.last().tone = 65
         val r2 = e.render(RenderPlanner.plan(p, vb, JapaneseCVPhonemizer()))
         assertEquals(1, r2.phrasesFromCache)
         assertEquals(1, r2.phrasesRendered)
@@ -102,7 +102,7 @@ class RenderTest {
     @Test fun endToEndWavExport() {
         val vb = VoicebankLoader.load(bankDir)
         val p = project(Triple(60, 480, "ら"), Triple(62, 480, "ら"), Triple(64, 960, "ら"))
-        p.notes.last().vibrato.length = 70.0
+        p.tracks[0].notes.last().vibrato.length = 70.0
         val r = engine().render(RenderPlanner.plan(p, vb, JapaneseCVPhonemizer()))
         for ((sr, bits) in listOf(44100 to 16, 48000 to 24)) {
             val f = File.createTempFile("e2e", ".wav")

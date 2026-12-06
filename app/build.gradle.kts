@@ -12,8 +12,8 @@ plugins {
  */
 val androidJar = rootProject.file("third_party/android-34/android.jar")
 val r8Jar = rootProject.file("third_party/r8/r8lib.jar")
-val appVersionCode = 1
-val appVersionName = "0.1.0"
+val appVersionCode = 2
+val appVersionName = "0.2.0"
 val minSdk = 26
 val targetSdk = 34
 

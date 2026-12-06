@@ -155,33 +155,68 @@ class Curve(val abbr: String, val defaultValue: Double, val min: Double, val max
 
 class RenderSettings(var sampleRate: Int = 44100, var bitDepth: Int = 16)
 
+/**
+ * One voice track: its own voicebank, phonemizer, notes, curves and mixer settings.
+ * Note ids are allocated by the owning [Project] so they are unique across tracks.
+ */
+class Track(var id: Long, var name: String) {
+    var voicebankId: String? = null
+    var phonemizerId: String? = null
+    /** Volume in dB (mixer fader). */
+    var volume: Double = 0.0
+    var mute: Boolean = false
+    var solo: Boolean = false
+    /** Index in the UI colour palette. */
+    var color: Int = 0
+    /** Default consonant velocity for new notes. */
+    var defaultVelocity: Double = 100.0
+    val notes = ArrayList<Note>()
+    val pitd = Curve("pitd", 0.0, -1200.0, 1200.0)
+    val dyn = Curve("dyn", 0.0, -24.0, 12.0)
+
+    fun sortNotes() = notes.sortWith(compareBy({ it.position }, { it.tone }))
+    val endTick get() = notes.maxOfOrNull { it.end } ?: 0
+}
+
 class Project {
     var name: String = "Novo projeto"
     var bpm: Double = 120.0
     var beatPerBar: Int = 4
     var beatUnit: Int = 4
-    var voicebankId: String? = null
-    var phonemizerId: String? = null
-    /** Track volume in dB. */
-    var trackVolume: Double = 0.0
-    /** Track-level defaults for new notes. */
-    var defaultVelocity: Double = 100.0
     var resamplerId: String = "psola"
     var wavtoolId: String = "convergence"
     val render = RenderSettings()
-    val notes = ArrayList<Note>()
-    val pitd = Curve("pitd", 0.0, -1200.0, 1200.0)
-    val dyn = Curve("dyn", 0.0, -24.0, 12.0)
+    val tracks = ArrayList<Track>()
     private var nextId = 1L
 
-    fun newId(): Long = nextId++
-    fun ensureIds() { nextId = maxOf(nextId, (notes.maxOfOrNull { it.id } ?: 0L) + 1) }
+    init { tracks.add(Track(newId(), "Faixa 1")) }
 
-    fun sortNotes() = notes.sortWith(compareBy({ it.position }, { it.tone }))
+    fun newId(): Long = nextId++
+    fun ensureIds() {
+        val maxId = (tracks.flatMap { t -> t.notes.map { it.id } + t.id }.maxOrNull() ?: 0L)
+        nextId = maxOf(nextId, maxId + 1)
+    }
 
     val ticksPerBar get() = 480 * 4 * beatPerBar / beatUnit
-    val endTick get() = notes.maxOfOrNull { it.end } ?: 0
+    val endTick get() = tracks.maxOfOrNull { it.endTick } ?: 0
 
-    fun addNote(position: Int, duration: Int, tone: Int, lyric: String): Note =
-        Note(newId(), position, duration, tone, lyric).also { it.velocity = defaultVelocity; notes.add(it); sortNotes() }
+    fun trackOf(note: Note): Track? = tracks.firstOrNull { t -> t.notes.any { it === note } }
+    fun trackById(id: Long): Track? = tracks.firstOrNull { it.id == id }
+
+    fun addTrack(name: String = "Faixa ${tracks.size + 1}"): Track {
+        val used = tracks.map { it.color }.toSet()
+        val t = Track(newId(), name)
+        t.color = (0 until 8).firstOrNull { it !in used } ?: (tracks.size % 8)
+        tracks.add(t)
+        return t
+    }
+
+    fun addNote(track: Track, position: Int, duration: Int, tone: Int, lyric: String): Note =
+        Note(newId(), position, duration, tone, lyric).also { it.velocity = track.defaultVelocity; track.notes.add(it); track.sortNotes() }
+
+    /** Tracks that are audible in the mix (solo wins over mute). */
+    fun audibleTracks(): List<Track> {
+        val solo = tracks.filter { it.solo }
+        return if (solo.isNotEmpty()) solo else tracks.filter { !it.mute }
+    }
 }

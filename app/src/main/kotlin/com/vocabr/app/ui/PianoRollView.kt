@@ -80,7 +80,7 @@ class PianoRollView(context: Context, val ctl: EditorController, val vp: Viewpor
     }
 
     fun zoomToFit() {
-        val notes = ctl.project.notes
+        val notes = ctl.project.tracks.flatMap { it.notes }
         if (notes.isEmpty() || width == 0) return
         val s = notes.minOf { it.position }; val e = notes.maxOf { it.end }
         vp.tickPerPx = ((e - s + 480).toFloat() / (width - keysW)).coerceIn(0.4f, 40f)
@@ -117,10 +117,28 @@ class PianoRollView(context: Context, val ctl: EditorController, val vp: Viewpor
             c.drawRect(x, rulerH, x + (if (t % bar == 0) 1.5f * d else 1f), gridBottom, p)
             t += sub
         }
+        // notes of the other tracks (ghosts, in their track colour)
+        for (other in ctl.project.tracks) {
+            if (other.id == ctl.track.id) continue
+            val col = Palette.color(other.color)
+            for (n in other.notes) {
+                val x0 = xOf(n.position.toFloat()); val x1 = xOf(n.end.toFloat())
+                if (x1 < keysW || x0 > w) continue
+                val y = yOf(n.tone)
+                if (y + vp.keyH < rulerH || y > gridBottom) continue
+                rect.set(x0 + 1, y + 2, x1 - 1, y + vp.keyH - 2)
+                p.style = Paint.Style.FILL; p.color = Theme.withAlpha(col, if (other.mute) 25 else 55)
+                c.drawRoundRect(rect, 5 * d, 5 * d, p)
+                p.style = Paint.Style.STROKE; p.strokeWidth = 1 * d; p.color = Theme.withAlpha(col, if (other.mute) 60 else 140)
+                c.drawRoundRect(rect, 5 * d, 5 * d, p)
+                p.style = Paint.Style.FILL
+            }
+        }
+        val trackColor = Palette.color(ctl.track.color)
         // notes
         val plan = ctl.plan
         val missingNotes = plan?.missing?.map { it.note.id }?.toSet() ?: emptySet()
-        for (n in ctl.project.notes) {
+        for (n in ctl.notes) {
             val x0 = xOf(n.position.toFloat()); val x1 = xOf(n.end.toFloat())
             if (x1 < keysW || x0 > w) continue
             val y = yOf(n.tone)
@@ -128,7 +146,7 @@ class PianoRollView(context: Context, val ctl: EditorController, val vp: Viewpor
             val sel = n.id in ctl.selection
             rect.set(x0 + 1, y + 1, x1 - 1, y + vp.keyH - 1)
             p.style = Paint.Style.FILL
-            p.color = if (sel) Color.parseColor("#FFB4A6") else Theme.accent
+            p.color = if (sel) blend(trackColor, Color.WHITE, 0.45f) else trackColor
             c.drawRoundRect(rect, 5 * d, 5 * d, p)
             if (sel) { p.style = Paint.Style.STROKE; p.strokeWidth = 2 * d; p.color = Color.WHITE; c.drawRoundRect(rect, 5 * d, 5 * d, p) }
             if (n.id in missingNotes) { p.style = Paint.Style.STROKE; p.strokeWidth = 2 * d; p.color = Theme.error; c.drawRoundRect(rect, 5 * d, 5 * d, p) }
@@ -143,13 +161,13 @@ class PianoRollView(context: Context, val ctl: EditorController, val vp: Viewpor
         }
         // pitch curve
         val pc = ctl.pitchCurve
-        if (showPitch && pc != null && ctl.project.notes.isNotEmpty()) {
+        if (showPitch && pc != null && ctl.notes.isNotEmpty()) {
             path.reset()
             var started = false
             val startTick = ctl.pitchCurveStart
             val i0 = ((tickAt(keysW) - startTick) / 5).toInt().coerceAtLeast(0)
             val i1 = ((tickAt(w) - startTick) / 5).toInt().coerceAtMost(pc.size - 1)
-            val notes = ctl.project.notes
+            val notes = ctl.notes
             var ni = 0
             for (i in i0..i1) {
                 val tick = startTick + i * 5
@@ -234,6 +252,11 @@ class PianoRollView(context: Context, val ctl: EditorController, val vp: Viewpor
         }
     }
 
+    private fun blend(a: Int, b: Int, f: Float): Int = Color.rgb(
+        (Color.red(a) + (Color.red(b) - Color.red(a)) * f).toInt(),
+        (Color.green(a) + (Color.green(b) - Color.green(a)) * f).toInt(),
+        (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * f).toInt())
+
     // ---------- touch ----------
     private enum class Mode { NONE, CREATE, MOVE, RESIZE, RUBBER, PAN, SEEK, KEYS, MULTI, PHONEME }
     private var mode = Mode.NONE
@@ -271,7 +294,7 @@ class PianoRollView(context: Context, val ctl: EditorController, val vp: Viewpor
 
     fun hitNote(x: Float, y: Float): Note? {
         val tick = tickAt(x); val tone = toneAt(y)
-        return ctl.project.notes.lastOrNull { it.tone == tone && tick >= it.position && tick < it.end }
+        return ctl.notes.lastOrNull { it.tone == tone && tick >= it.position && tick < it.end }
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -344,7 +367,7 @@ class PianoRollView(context: Context, val ctl: EditorController, val vp: Viewpor
                         else {
                             val t0 = tickAt(minOf(downX, lastX)); val t1 = tickAt(maxOf(downX, lastX))
                             val hi = toneAt(minOf(downY, lastY)); val lo = toneAt(maxOf(downY, lastY))
-                            ctl.select(ctl.project.notes.filter { it.end > t0 && it.position < t1 && it.tone in lo..hi }.map { it.id }, add = true)
+                            ctl.select(ctl.notes.filter { it.end > t0 && it.position < t1 && it.tone in lo..hi }.map { it.id }, add = true)
                         }
                     }
                     Mode.PAN -> if (!moved && tool == Tool.PEN) ctl.clearSelection()
@@ -388,7 +411,7 @@ class PianoRollView(context: Context, val ctl: EditorController, val vp: Viewpor
         ctl.beginEdit(); editStarted = true
         val len = if (quantize <= 1) 480 else maxOf(quantize, 480)
         val prevLyric = com.vocabr.app.AppState.get(context).defaultLyric
-        val note = ctl.project.addNote(tick, len, tone, prevLyric)
+        val note = ctl.addNote(tick, len, tone, prevLyric)
         target = note
         origin[note.id] = intArrayOf(note.position, note.tone, note.duration)
         ctl.select(listOf(note.id))

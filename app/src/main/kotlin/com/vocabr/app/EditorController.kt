@@ -7,6 +7,7 @@ import com.vocabr.core.phonemizer.PhonemizerRegistry
 import com.vocabr.core.project.Note
 import com.vocabr.core.project.Project
 import com.vocabr.core.project.ProjectSerializer
+import com.vocabr.core.project.Track
 import com.vocabr.core.render.RenderEngine
 import com.vocabr.core.render.RenderPlan
 import com.vocabr.core.render.RenderPlanner
@@ -15,8 +16,9 @@ import com.vocabr.core.voicebank.Voicebank
 import java.io.File
 
 /**
- * Editor state + logic (UI-independent parts): project, selection, undo/redo, phonemization and
- * background rendering with cancellation and caching, autosave. All public methods run on the UI thread.
+ * Editor state + logic (UI-independent parts): project with several tracks, active track, selection,
+ * undo/redo, phonemization and background rendering of the mix with cancellation and caching, autosave.
+ * All public methods run on the UI thread.
  */
 class EditorController(val app: AppState) {
     var project: Project = Project()
@@ -26,13 +28,24 @@ class EditorController(val app: AppState) {
         private set
     var version = 0
         private set
+    /** Id of the track being edited in the piano roll. */
+    var activeTrackId: Long = project.tracks[0].id
+        private set
+    val track: Track get() = project.trackById(activeTrackId) ?: project.tracks[0]
+    val trackIndex: Int get() = project.tracks.indexOf(track)
+    val notes: ArrayList<Note> get() = track.notes
+
     val selection = LinkedHashSet<Long>()
-    var voicebank: Voicebank? = null
-        private set
-    var voicebankLoading = false
-        private set
-    var plan: RenderPlan? = null
-        private set
+    private val voicebanks = HashMap<Long, Voicebank?>()
+    private val loading = HashSet<Long>()
+    val voicebank: Voicebank? get() = voicebanks[track.id]
+    fun voicebankOf(t: Track): Voicebank? = voicebanks[t.id]
+    val voicebankLoading: Boolean get() = loading.isNotEmpty()
+
+    private val plans = HashMap<Long, RenderPlan>()
+    /** Plan (phonemes) of the active track. */
+    val plan: RenderPlan? get() = plans[track.id]
+    fun planOf(t: Track): RenderPlan? = plans[t.id]
     var pitchCurve: FloatArray? = null
         private set
     var pitchCurveStart = 0
@@ -50,8 +63,8 @@ class EditorController(val app: AppState) {
     val player = AudioPlayer()
     var clipboard: List<Note> = emptyList()
 
-    private val undoStack = ArrayDeque<String>()
-    private val redoStack = ArrayDeque<String>()
+    private val undoStack = ArrayDeque<Pair<String, Long>>()
+    private val redoStack = ArrayDeque<Pair<String, Long>>()
     private var pendingUndo: String? = null
     private var renderToken: CancellationToken? = null
     private var planRunnable: Runnable? = null
@@ -62,33 +75,38 @@ class EditorController(val app: AppState) {
         fun onPlanReady() {}
         fun onRenderState() {}
         fun onVoiceChanged() {}
+        fun onTracksChanged() {}
         fun onMessage(msg: String) {}
     }
     val listeners = ArrayList<Listener>()
 
-    private fun notifyProject() { listeners.forEach { it.onProjectChanged() } }
-    fun notifySelection() { listeners.forEach { it.onSelectionChanged() } }
-    private fun notifyRender() { listeners.forEach { it.onRenderState() } }
-    private fun message(m: String) { listeners.forEach { it.onMessage(m) } }
+    private fun notifyProject() { listeners.toList().forEach { it.onProjectChanged() } }
+    fun notifySelection() { listeners.toList().forEach { it.onSelectionChanged() } }
+    private fun notifyRender() { listeners.toList().forEach { it.onRenderState() } }
+    private fun notifyTracks() { listeners.toList().forEach { it.onTracksChanged() } }
+    private fun notifyVoice() { listeners.toList().forEach { it.onVoiceChanged() } }
+    private fun message(m: String) { listeners.toList().forEach { it.onMessage(m) } }
 
     // ---------------- project lifecycle ----------------
     fun load(p: Project, file: File?) {
         player.stop()
         renderToken?.cancel()
         project = p; projectFile = file; dirty = false
+        activeTrackId = p.tracks[0].id
         selection.clear(); undoStack.clear(); redoStack.clear(); pendingUndo = null
-        audio = null; audioVersion = -1; plan = null; playheadTick = 0
+        audio = null; audioVersion = -1; plans.clear(); voicebanks.clear(); playheadTick = 0
         version++
-        val vbId = p.voicebankId ?: app.lastVoicebank
-        if (vbId != null && File(app.libraryDir, vbId).isDirectory) setVoicebank(vbId, keepPhonemizer = p.phonemizerId != null)
-        else { voicebank = null; listeners.forEach { it.onVoiceChanged() } }
-        notifyProject(); notifySelection(); schedulePlan(0)
+        for (t in p.tracks) {
+            val id = t.voicebankId ?: app.lastVoicebank.takeIf { p.tracks.size == 1 }
+            if (id != null && File(app.libraryDir, id).isDirectory) loadVoice(t, id, keepPhonemizer = t.phonemizerId != null)
+        }
+        notifyTracks(); notifyVoice(); notifyProject(); notifySelection(); schedulePlan(0)
     }
 
     fun newProject() {
         val p = Project()
-        p.voicebankId = voicebank?.id ?: app.lastVoicebank
-        p.phonemizerId = project.phonemizerId.takeIf { voicebank != null }
+        p.tracks[0].voicebankId = voicebank?.id ?: app.lastVoicebank
+        p.tracks[0].phonemizerId = track.phonemizerId.takeIf { voicebank != null }
         load(p, null)
     }
 
@@ -128,17 +146,15 @@ class EditorController(val app: AppState) {
     fun commit(replan: Boolean = true) {
         val snap = pendingUndo
         if (snap != null) {
-            undoStack.addLast(snap); if (undoStack.size > 200) undoStack.removeFirst()
+            undoStack.addLast(snap to activeTrackId); if (undoStack.size > 200) undoStack.removeFirst()
             redoStack.clear(); pendingUndo = null
         }
-        project.sortNotes()
+        project.tracks.forEach { it.sortNotes() }
         dirty = true; version++
-        audio = audio // keep last audio for playback until new render arrives
         notifyProject()
         if (replan) schedulePlan()
     }
 
-    /** Discards an edit started with [beginEdit] without changes. */
     fun cancelEdit() { pendingUndo = null }
 
     val canUndo get() = undoStack.isNotEmpty()
@@ -146,25 +162,35 @@ class EditorController(val app: AppState) {
 
     fun undo() {
         val s = undoStack.removeLastOrNull() ?: return
-        redoStack.addLast(ProjectSerializer.toJson(project))
+        redoStack.addLast(ProjectSerializer.toJson(project) to activeTrackId)
         restore(s)
     }
 
     fun redo() {
         val s = redoStack.removeLastOrNull() ?: return
-        undoStack.addLast(ProjectSerializer.toJson(project))
+        undoStack.addLast(ProjectSerializer.toJson(project) to activeTrackId)
         restore(s)
     }
 
-    private fun restore(json: String) {
-        val p = ProjectSerializer.fromJson(json)
+    private fun restore(state: Pair<String, Long>) {
+        val p = ProjectSerializer.fromJson(state.first)
+        val oldBanks = project.tracks.associate { it.id to it.voicebankId }
         project = p
-        selection.retainAll(p.notes.map { it.id }.toSet())
+        if (p.trackById(state.second) != null) activeTrackId = state.second
+        else if (p.trackById(activeTrackId) == null) activeTrackId = p.tracks[0].id
+        // voices: keep loaded ones, reload changed ones
+        voicebanks.keys.retainAll(p.tracks.map { it.id }.toSet())
+        for (t in p.tracks) {
+            val id = t.voicebankId
+            if (id != null && (oldBanks[t.id] != id || voicebanks[t.id] == null)) loadVoice(t, id, keepPhonemizer = true)
+            if (id == null) voicebanks.remove(t.id)
+        }
+        selection.retainAll(track.notes.map { it.id }.toSet())
         dirty = true; version++
-        notifyProject(); notifySelection(); schedulePlan()
+        notifyTracks(); notifyVoice(); notifyProject(); notifySelection(); schedulePlan()
     }
 
-    fun selectedNotes(): List<Note> = project.notes.filter { it.id in selection }
+    fun selectedNotes(): List<Note> = track.notes.filter { it.id in selection }
 
     fun select(ids: Collection<Long>, add: Boolean = false) {
         if (!add) selection.clear()
@@ -176,7 +202,7 @@ class EditorController(val app: AppState) {
     fun deleteSelected() {
         if (selection.isEmpty()) return
         beginEdit()
-        project.notes.removeAll { it.id in selection }
+        track.notes.removeAll { it.id in selection }
         selection.clear(); commit(); notifySelection()
     }
 
@@ -189,49 +215,122 @@ class EditorController(val app: AppState) {
         val ids = ArrayList<Long>()
         for (n in clipboard) {
             val c = n.copy(project.newId()); c.position = n.position - start + atTick
-            project.notes.add(c); ids.add(c.id)
+            track.notes.add(c); ids.add(c.id)
         }
         commit(); select(ids)
     }
 
-    /** Assigns lyrics to the selected notes (and following ones) from a space separated list. */
+    /** Assigns lyrics to a note and the following ones from a space separated list. */
     fun setLyrics(first: Note, text: String) {
         val parts = text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
         if (parts.isEmpty()) return
         beginEdit()
-        val ordered = project.notes.sortedBy { it.position }
+        val ordered = track.notes.sortedBy { it.position }
         val startIdx = ordered.indexOfFirst { it.id == first.id }
         for ((k, s) in parts.withIndex()) ordered.getOrNull(startIdx + k)?.lyric = s
         commit()
     }
 
+    fun addNote(position: Int, duration: Int, tone: Int, lyric: String): Note = project.addNote(track, position, duration, tone, lyric)
+
     fun setBpm(bpm: Double) { beginEdit(); project.bpm = bpm.coerceIn(20.0, 400.0); commit() }
     fun setMeter(beats: Int, unit: Int) { beginEdit(); project.beatPerBar = beats.coerceIn(1, 32); project.beatUnit = unit; commit(false) }
     fun rename(name: String) { project.name = name.ifBlank { project.name }; dirty = true; notifyProject() }
 
+    // ---------------- tracks ----------------
+    fun selectTrack(t: Track) {
+        if (t.id == activeTrackId) return
+        activeTrackId = t.id
+        selection.clear()
+        pitchCurve = null
+        notifyTracks(); notifyVoice(); notifySelection(); notifyProject()
+        schedulePlan(0)
+    }
+
+    /** Adds a track that sings with the active track's voice (it can be changed afterwards). */
+    fun addTrack(): Track {
+        beginEdit()
+        val src = track
+        val t = project.addTrack()
+        t.voicebankId = src.voicebankId; t.phonemizerId = src.phonemizerId
+        voicebanks[t.id] = voicebanks[src.id]
+        commit()
+        selectTrack(t)
+        notifyTracks()
+        return t
+    }
+
+    fun duplicateTrack(src: Track) {
+        beginEdit()
+        val t = project.addTrack(src.name + " (2)")
+        t.voicebankId = src.voicebankId; t.phonemizerId = src.phonemizerId; t.volume = src.volume
+        src.notes.forEach { t.notes.add(it.copy(project.newId())) }
+        t.pitd.copyFrom(src.pitd); t.dyn.copyFrom(src.dyn)
+        project.tracks.remove(t); project.tracks.add(project.tracks.indexOf(src) + 1, t)
+        voicebanks[t.id] = voicebanks[src.id]
+        commit(); selectTrack(t); notifyTracks()
+    }
+
+    fun deleteTrack(t: Track) {
+        if (project.tracks.size <= 1) return
+        beginEdit()
+        val idx = project.tracks.indexOf(t)
+        project.tracks.remove(t)
+        voicebanks.remove(t.id); plans.remove(t.id)
+        if (activeTrackId == t.id) { activeTrackId = project.tracks[(idx - 1).coerceAtLeast(0)].id; selection.clear() }
+        commit(); notifyTracks(); notifyVoice(); notifySelection()
+    }
+
+    fun moveTrack(t: Track, delta: Int) {
+        val i = project.tracks.indexOf(t); val j = i + delta
+        if (i < 0 || j < 0 || j >= project.tracks.size) return
+        beginEdit()
+        project.tracks.removeAt(i); project.tracks.add(j, t)
+        commit(false); notifyTracks()
+    }
+
+    fun renameTrack(t: Track, name: String) {
+        if (name.isBlank() || name == t.name) return
+        beginEdit(); t.name = name.trim(); commit(false); notifyTracks()
+    }
+
+    fun setTrackMute(t: Track, v: Boolean) { beginEdit(); t.mute = v; if (v) t.solo = false; commit(); notifyTracks() }
+    fun setTrackSolo(t: Track, v: Boolean) { beginEdit(); t.solo = v; if (v) t.mute = false; commit(); notifyTracks() }
+    fun setTrackVolume(t: Track, db: Double, commitNow: Boolean) {
+        if (commitNow) { beginEdit(); t.volume = db; commit(); notifyTracks() } else t.volume = db
+    }
+
     // ---------------- voice ----------------
     fun setVoicebank(id: String, keepPhonemizer: Boolean = false) {
-        voicebankLoading = true
-        listeners.forEach { it.onVoiceChanged() }
+        val t = track
+        if (t.voicebankId != id) { beginEdit(); t.voicebankId = id; commit(false) }
+        loadVoice(t, id, keepPhonemizer)
+    }
+
+    private fun loadVoice(t: Track, id: String, keepPhonemizer: Boolean) {
+        loading.add(t.id)
+        notifyVoice()
         app.io.execute {
             val vb = try { app.loadVoicebank(id) } catch (e: Exception) { null }
             app.runOnMain {
-                voicebankLoading = false
-                voicebank = vb
+                loading.remove(t.id)
+                val cur = project.trackById(t.id)
+                if (cur == null) { notifyVoice(); return@runOnMain }
+                voicebanks[cur.id] = vb
                 if (vb != null) {
                     app.lastVoicebank = id
-                    if (project.voicebankId != id) { project.voicebankId = id; dirty = true }
-                    if (!keepPhonemizer || project.phonemizerId == null) project.phonemizerId = PhoneticSystemDetector.analyze(vb).phonemizerId
+                    if (cur.voicebankId != id) { cur.voicebankId = id; dirty = true }
+                    if (!keepPhonemizer || cur.phonemizerId == null) cur.phonemizerId = PhoneticSystemDetector.analyze(vb).phonemizerId
                 } else message(t("open_failed") + ": " + id)
-                listeners.forEach { it.onVoiceChanged() }
+                notifyVoice(); notifyTracks()
                 version++; schedulePlan(0)
             }
         }
     }
 
     fun setPhonemizer(id: String) {
-        beginEdit(); project.phonemizerId = id; commit()
-        listeners.forEach { it.onVoiceChanged() }
+        beginEdit(); track.phonemizerId = id; commit()
+        notifyVoice(); notifyTracks()
     }
 
     // ---------------- planning & rendering ----------------
@@ -242,34 +341,43 @@ class EditorController(val app: AppState) {
         app.main.postDelayed(r, delayMs)
     }
 
+    private class Job(val snapshot: Project, val banks: Map<Long, Voicebank?>, val activeId: Long)
+
+    private fun snapshot() = Job(ProjectSerializer.fromJson(ProjectSerializer.toJson(project)), HashMap(voicebanks), activeTrackId)
+
+    private fun planAll(job: Job): List<RenderPlan> = job.snapshot.tracks.mapNotNull { t ->
+        val vb = job.banks[t.id] ?: return@mapNotNull null
+        if (t.notes.isEmpty()) return@mapNotNull null
+        try { RenderPlanner.plan(job.snapshot, t, vb, PhonemizerRegistry.create(t.phonemizerId)) } catch (e: Exception) { null }
+    }
+
     private fun runPlan() {
-        val vb = voicebank
-        val snapshot = ProjectSerializer.fromJson(ProjectSerializer.toJson(project))
+        val job = snapshot()
         val v = version
         val auto = app.autoRender
         renderToken?.cancel()
         val token = CancellationToken()
         renderToken = token
-        val endTick = snapshot.endTick + 1920
+        val endTick = job.snapshot.endTick + 1920
         app.renderHandler.post {
-            val axis = TimeAxis(snapshot.bpm)
-            val pitch = try { RenderEngine.computePitch(snapshot, axis, -480, endTick) } catch (e: Exception) { null }
-            val pl = if (vb != null && snapshot.notes.isNotEmpty()) try {
-                RenderPlanner.plan(snapshot, vb, PhonemizerRegistry.create(snapshot.phonemizerId))
-            } catch (e: Exception) { null } else null
+            val axis = TimeAxis(job.snapshot.bpm)
+            val active = job.snapshot.trackById(job.activeId) ?: job.snapshot.tracks[0]
+            val pitch = try { RenderEngine.computePitch(active, axis, -480, endTick) } catch (e: Exception) { null }
+            val pls = planAll(job)
             app.runOnMain {
                 if (v != version) return@runOnMain
-                plan = pl; pitchCurve = pitch; pitchCurveStart = -480
-                listeners.forEach { it.onPlanReady() }
+                plans.clear(); pls.forEach { plans[it.track.id] = it }
+                pitchCurve = pitch; pitchCurveStart = -480
+                listeners.toList().forEach { it.onPlanReady() }
             }
-            if (pl != null && auto && !token.cancelled) doRender(pl, v, token, null)
+            if (pls.isNotEmpty() && auto && !token.cancelled) doRender(pls, v, token, null)
         }
     }
 
-    private fun doRender(pl: RenderPlan, v: Int, token: CancellationToken, then: ((RenderResult?) -> Unit)?) {
+    private fun doRender(pls: List<RenderPlan>, v: Int, token: CancellationToken, then: ((RenderResult?) -> Unit)?) {
         app.runOnMain { rendering = true; renderProgress = 0f; renderError = null; notifyRender() }
         try {
-            val res = app.engine.render(pl, token) { p -> app.runOnMain { renderProgress = p; notifyRender() } }
+            val res = app.engine.renderProject(pls, token) { p -> app.runOnMain { renderProgress = p; notifyRender() } }
             app.runOnMain {
                 if (v == version || then != null) { audio = res; audioVersion = v }
                 rendering = false; renderProgress = 1f
@@ -283,21 +391,20 @@ class EditorController(val app: AppState) {
         }
     }
 
-    /** Ensures audio for the current version is available, rendering if needed. */
+    /** Ensures audio of the full mix for the current version is available, rendering if needed. */
     fun withAudio(then: (RenderResult?) -> Unit) {
         val a = audio
         if (a != null && audioVersion == version) { then(a); return }
-        val vb = voicebank
-        if (vb == null) { message(t("need_voice")); then(null); return }
-        if (project.notes.isEmpty()) { message(t("nothing_to_render")); then(null); return }
-        val snapshot = ProjectSerializer.fromJson(ProjectSerializer.toJson(project))
+        if (project.tracks.none { voicebanks[it.id] != null }) { message(t("need_voice")); then(null); return }
+        if (project.tracks.all { it.notes.isEmpty() }) { message(t("nothing_to_render")); then(null); return }
+        val job = snapshot()
         val v = version
         renderToken?.cancel()
         val token = CancellationToken(); renderToken = token
         app.renderHandler.post {
-            val pl = try { RenderPlanner.plan(snapshot, vb, PhonemizerRegistry.create(snapshot.phonemizerId)) } catch (e: Exception) { null }
-            if (pl == null) { app.runOnMain { then(null) }; return@post }
-            doRender(pl, v, token, then)
+            val pls = planAll(job)
+            if (pls.isEmpty()) { app.runOnMain { then(null) }; return@post }
+            doRender(pls, v, token, then)
         }
     }
 
@@ -320,13 +427,14 @@ class EditorController(val app: AppState) {
 
     fun stop() { player.stop(); notifyRender() }
 
-    /** Renders and plays only the given notes (note preview / play selection). */
+    /** Renders and plays only the given notes of the active track (note preview / play selection). */
     fun previewNotes(ids: Set<Long>) {
         val vb = voicebank ?: run { message(t("need_voice")); return }
-        val snapshot = ProjectSerializer.fromJson(ProjectSerializer.toJson(project))
+        val job = snapshot()
         app.renderHandler.post {
             try {
-                val pl = RenderPlanner.plan(snapshot, vb, PhonemizerRegistry.create(snapshot.phonemizerId))
+                val t = job.snapshot.trackById(job.activeId) ?: return@post
+                val pl = RenderPlanner.plan(job.snapshot, t, vb, PhonemizerRegistry.create(t.phonemizerId))
                 val res = app.engine.render(pl, null, ids)
                 if (res.samples.isNotEmpty()) app.runOnMain { player.play(res.samples, res.startMs, res.startMs); notifyRender() }
             } catch (e: Exception) { }

@@ -16,32 +16,36 @@ import java.io.IOException
 /** Native project format (.vocabr, JSON). */
 object ProjectSerializer {
     const val FORMAT = "vocabr-project"
-    const val VERSION = 1
+    const val VERSION = 2
 
     fun toJson(p: Project): String = Json.write(toMap(p))
 
     fun toMap(p: Project): Map<String, Any?> = linkedMapOf(
         "format" to FORMAT, "version" to VERSION,
         "name" to p.name, "bpm" to p.bpm, "beatPerBar" to p.beatPerBar, "beatUnit" to p.beatUnit,
-        "voicebankId" to p.voicebankId, "phonemizerId" to p.phonemizerId,
-        "trackVolume" to p.trackVolume, "defaultVelocity" to p.defaultVelocity,
         "resampler" to p.resamplerId, "wavtool" to p.wavtoolId,
         "render" to linkedMapOf("sampleRate" to p.render.sampleRate, "bitDepth" to p.render.bitDepth),
-        "curves" to listOf(curveMap(p.pitd), curveMap(p.dyn)),
-        "notes" to p.notes.map { n ->
-            linkedMapOf(
-                "id" to n.id, "position" to n.position, "duration" to n.duration, "tone" to n.tone, "lyric" to n.lyric,
-                "hint" to n.phoneticHint, "velocity" to n.velocity, "volume" to n.volume, "modulation" to n.modulation,
-                "attack" to n.attack, "decay" to n.decay, "gender" to n.gender, "breathiness" to n.breathiness,
-                "voiceColor" to n.voiceColor, "pitchAuto" to n.pitchAuto,
-                "vibrato" to n.vibrato.let { v -> linkedMapOf("length" to v.length, "period" to v.period, "depth" to v.depth,
-                    "in" to v.fadeIn, "out" to v.fadeOut, "shift" to v.shift, "drift" to v.drift, "volLink" to v.volLink) },
-                "pitch" to n.pitchPoints.map { listOf(it.x, it.y, it.shape.name.lowercase()) },
-                "phonemeOverrides" to n.overrides.filter { !it.isEmpty }.map {
-                    linkedMapOf("index" to it.index, "phoneme" to it.phoneme, "offset" to it.offset,
-                        "preutterDelta" to it.preutterDelta, "overlapDelta" to it.overlapDelta)
-                },
-            )
+        "tracks" to p.tracks.map { trackMap(it) },
+    )
+
+    private fun trackMap(t: Track) = linkedMapOf(
+        "id" to t.id, "name" to t.name, "voicebankId" to t.voicebankId, "phonemizerId" to t.phonemizerId,
+        "volume" to t.volume, "mute" to t.mute, "solo" to t.solo, "color" to t.color, "defaultVelocity" to t.defaultVelocity,
+        "curves" to listOf(curveMap(t.pitd), curveMap(t.dyn)),
+        "notes" to t.notes.map { noteMap(it) },
+    )
+
+    private fun noteMap(n: Note) = linkedMapOf(
+        "id" to n.id, "position" to n.position, "duration" to n.duration, "tone" to n.tone, "lyric" to n.lyric,
+        "hint" to n.phoneticHint, "velocity" to n.velocity, "volume" to n.volume, "modulation" to n.modulation,
+        "attack" to n.attack, "decay" to n.decay, "gender" to n.gender, "breathiness" to n.breathiness,
+        "voiceColor" to n.voiceColor, "pitchAuto" to n.pitchAuto,
+        "vibrato" to n.vibrato.let { v -> linkedMapOf("length" to v.length, "period" to v.period, "depth" to v.depth,
+            "in" to v.fadeIn, "out" to v.fadeOut, "shift" to v.shift, "drift" to v.drift, "volLink" to v.volLink) },
+        "pitch" to n.pitchPoints.map { listOf(it.x, it.y, it.shape.name.lowercase()) },
+        "phonemeOverrides" to n.overrides.filter { !it.isEmpty }.map {
+            linkedMapOf("index" to it.index, "phoneme" to it.phoneme, "offset" to it.offset,
+                "preutterDelta" to it.preutterDelta, "overlapDelta" to it.overlapDelta)
         },
     )
 
@@ -53,42 +57,63 @@ object ProjectSerializer {
         val p = Project()
         p.name = m.s("name") ?: p.name
         p.bpm = m.d("bpm", 120.0); p.beatPerBar = m.i("beatPerBar", 4); p.beatUnit = m.i("beatUnit", 4)
-        p.voicebankId = m.s("voicebankId"); p.phonemizerId = m.s("phonemizerId")
-        p.trackVolume = m.d("trackVolume", 0.0); p.defaultVelocity = m.d("defaultVelocity", 100.0)
         p.resamplerId = m.s("resampler") ?: "psola"; p.wavtoolId = m.s("wavtool") ?: "convergence"
         (m["render"] as? Map<*, *>)?.let { p.render.sampleRate = it.i("sampleRate", 44100); p.render.bitDepth = it.i("bitDepth", 16) }
+        val tracks = m["tracks"] as? List<*>
+        p.tracks.clear()
+        if (tracks != null) {
+            for (x in tracks) (x as? Map<*, *>)?.let { p.tracks.add(readTrack(p, it)) }
+        } else {
+            // version 1: a single track stored at the top level
+            val t = readTrack(p, m)
+            t.name = "Faixa 1"
+            t.volume = m.d("trackVolume", 0.0)
+            p.tracks.add(t)
+        }
+        if (p.tracks.isEmpty()) p.tracks.add(Track(p.newId(), "Faixa 1"))
+        p.ensureIds()
+        p.tracks.forEach { it.sortNotes() }
+        return p
+    }
+
+    private fun readTrack(p: Project, m: Map<*, *>): Track {
+        val t = Track(m.l("id", -1L), m.s("name") ?: "Faixa")
+        t.voicebankId = m.s("voicebankId"); t.phonemizerId = m.s("phonemizerId")
+        t.volume = m.d("volume", 0.0); t.mute = m.b("mute", false); t.solo = m.b("solo", false)
+        t.color = m.i("color", 0); t.defaultVelocity = m.d("defaultVelocity", 100.0)
         (m["curves"] as? List<*>)?.forEach { c ->
             val cm = c as? Map<*, *> ?: return@forEach
-            val curve = when (cm.s("abbr")) { "pitd" -> p.pitd; "dyn" -> p.dyn; else -> null } ?: return@forEach
+            val curve = when (cm.s("abbr")) { "pitd" -> t.pitd; "dyn" -> t.dyn; else -> null } ?: return@forEach
             curve.xs.clear(); curve.ys.clear()
             (cm["xs"] as? List<*>)?.forEach { curve.xs.add((it as Number).toInt()) }
             (cm["ys"] as? List<*>)?.forEach { curve.ys.add((it as Number).toDouble()) }
         }
-        (m["notes"] as? List<*>)?.forEach { x ->
-            val nm = x as? Map<*, *> ?: return@forEach
-            val n = Note(nm.l("id", p.newId()), nm.i("position", 0), nm.i("duration", 480), nm.i("tone", 60), nm.s("lyric") ?: "a")
-            n.phoneticHint = nm.s("hint"); n.velocity = nm.d("velocity", 100.0); n.volume = nm.d("volume", 100.0)
-            n.modulation = nm.d("modulation", 0.0); n.attack = nm.d("attack", 100.0); n.decay = nm.d("decay", 0.0)
-            n.gender = nm.d("gender", 0.0); n.breathiness = nm.d("breathiness", 0.0); n.voiceColor = nm.s("voiceColor")
-            n.pitchAuto = nm.b("pitchAuto", true)
-            (nm["vibrato"] as? Map<*, *>)?.let { v ->
-                n.vibrato = Vibrato(v.d("length", 0.0), v.d("period", 175.0), v.d("depth", 25.0), v.d("in", 10.0), v.d("out", 10.0),
-                    v.d("shift", 0.0), v.d("drift", 0.0), v.d("volLink", 0.0))
-            }
-            (nm["pitch"] as? List<*>)?.forEach { pt ->
-                val l = pt as? List<*> ?: return@forEach
-                n.pitchPoints.add(PitchPoint((l[0] as Number).toDouble(), (l[1] as Number).toDouble(),
-                    runCatching { MusicMath.Shape.valueOf((l.getOrNull(2) as? String ?: "io").uppercase()) }.getOrDefault(MusicMath.Shape.IO)))
-            }
-            (nm["phonemeOverrides"] as? List<*>)?.forEach { o ->
-                val om = o as? Map<*, *> ?: return@forEach
-                n.overrides.add(PhonemeOverride(om.i("index", 0), om.s("phoneme"), (om["offset"] as? Number)?.toInt(),
-                    (om["preutterDelta"] as? Number)?.toDouble(), (om["overlapDelta"] as? Number)?.toDouble()))
-            }
-            p.notes.add(n)
+        (m["notes"] as? List<*>)?.forEach { x -> (x as? Map<*, *>)?.let { t.notes.add(readNote(p, it)) } }
+        if (t.id < 0) t.id = p.newId()
+        return t
+    }
+
+    private fun readNote(p: Project, nm: Map<*, *>): Note {
+        val n = Note(nm.l("id", p.newId()), nm.i("position", 0), nm.i("duration", 480), nm.i("tone", 60), nm.s("lyric") ?: "a")
+        n.phoneticHint = nm.s("hint"); n.velocity = nm.d("velocity", 100.0); n.volume = nm.d("volume", 100.0)
+        n.modulation = nm.d("modulation", 0.0); n.attack = nm.d("attack", 100.0); n.decay = nm.d("decay", 0.0)
+        n.gender = nm.d("gender", 0.0); n.breathiness = nm.d("breathiness", 0.0); n.voiceColor = nm.s("voiceColor")
+        n.pitchAuto = nm.b("pitchAuto", true)
+        (nm["vibrato"] as? Map<*, *>)?.let { v ->
+            n.vibrato = Vibrato(v.d("length", 0.0), v.d("period", 175.0), v.d("depth", 25.0), v.d("in", 10.0), v.d("out", 10.0),
+                v.d("shift", 0.0), v.d("drift", 0.0), v.d("volLink", 0.0))
         }
-        p.ensureIds(); p.sortNotes()
-        return p
+        (nm["pitch"] as? List<*>)?.forEach { pt ->
+            val l = pt as? List<*> ?: return@forEach
+            n.pitchPoints.add(PitchPoint((l[0] as Number).toDouble(), (l[1] as Number).toDouble(),
+                runCatching { MusicMath.Shape.valueOf((l.getOrNull(2) as? String ?: "io").uppercase()) }.getOrDefault(MusicMath.Shape.IO)))
+        }
+        (nm["phonemeOverrides"] as? List<*>)?.forEach { o ->
+            val om = o as? Map<*, *> ?: return@forEach
+            n.overrides.add(PhonemeOverride(om.i("index", 0), om.s("phoneme"), (om["offset"] as? Number)?.toInt(),
+                (om["preutterDelta"] as? Number)?.toDouble(), (om["overlapDelta"] as? Number)?.toDouble()))
+        }
+        return n
     }
 
     fun save(p: Project, file: File) {
@@ -133,7 +158,7 @@ object UstImporter {
             val len = m["Length"]?.toDoubleOrNull()?.toInt() ?: continue
             if (lyric.isEmpty() || lyric == "R" || lyric == "r" || len <= 0) continue
             val tone = m["NoteNum"]?.toIntOrNull() ?: 60
-            m["Tempo"]?.replace(',', '.')?.toDoubleOrNull()?.let { if (p.notes.isEmpty()) p.bpm = it }
+            m["Tempo"]?.replace(',', '.')?.toDoubleOrNull()?.let { if (p.tracks[0].notes.isEmpty()) p.bpm = it }
             val n = Note(p.newId(), start, len, tone, lyric)
             m["Velocity"]?.toDoubleOrNull()?.let { n.velocity = it }
             m["Intensity"]?.toDoubleOrNull()?.let { n.volume = it }
@@ -157,9 +182,9 @@ object UstImporter {
                     n.pitchAuto = false
                 }
             }
-            p.notes.add(n)
+            p.tracks[0].notes.add(n)
         }
-        p.sortNotes()
+        p.tracks[0].sortNotes()
         return p
     }
 }
@@ -181,10 +206,17 @@ object UstxImporter {
         val res = (root["resolution"] as? Number)?.toInt() ?: 480
         fun t(v: Int) = v * 480 / res
         val parts = root["voice_parts"] as? List<*> ?: emptyList<Any>()
-        val firstTrack = (parts.firstOrNull() as? Map<*, *>)?.get("track_no")
+        val ustxTracks = root["tracks"] as? List<*>
+        val byNo = HashMap<Int, Track>()
+        p.tracks.clear()
+        fun trackFor(no: Int): Track = byNo.getOrPut(no) {
+            val t = p.addTrack("Faixa ${no + 1}")
+            ((ustxTracks?.getOrNull(no) as? Map<*, *>)?.get("track_name") as? String)?.takeIf { it.isNotBlank() }?.let { t.name = it }
+            t
+        }
         for (part in parts) {
             val pm = part as? Map<*, *> ?: continue
-            if (pm["track_no"] != firstTrack) continue
+            val track = trackFor((pm["track_no"] as? Number)?.toInt() ?: 0)
             val partPos = (pm["position"] as? Number)?.toInt() ?: 0
             for (nn in pm["notes"] as? List<*> ?: emptyList<Any>()) {
                 val nm = nn as? Map<*, *> ?: continue
@@ -205,10 +237,12 @@ object UstxImporter {
                     n.overrides.add(PhonemeOverride((om["index"] as? Number)?.toInt() ?: 0, om["phoneme"] as? String, (om["offset"] as? Number)?.toInt(),
                         (om["preutter_delta"] as? Number)?.toDouble(), (om["overlap_delta"] as? Number)?.toDouble()))
                 }
-                p.notes.add(n)
+                track.notes.add(n)
             }
         }
-        p.sortNotes()
+        if (p.tracks.isEmpty()) p.addTrack("Faixa 1")
+        p.tracks.sortBy { t -> byNo.entries.firstOrNull { it.value === t }?.key ?: 0 }
+        p.tracks.forEach { it.sortNotes() }
         return p
     }
 }
@@ -271,16 +305,20 @@ object MidiImporter {
             pos = end
             if (notes.isNotEmpty()) tracks.add(notes)
         }
-        val track = tracks.firstOrNull() ?: return p
-        track.sortBy { it.start }
-        for (i in track.indices) {
-            val n = track[i]
-            val next = track.getOrNull(i + 1)
-            var e = n.end
-            if (next != null && next.start < e) e = next.start
-            if (e - n.start < 15) continue
-            if (p.notes.isNotEmpty() && p.notes.last().position == n.start) continue
-            p.notes.add(Note(p.newId(), n.start, e - n.start, n.tone, n.lyric?.takeIf { it.isNotEmpty() } ?: defaultLyric))
+        if (tracks.isEmpty()) return p
+        p.tracks.clear()
+        for (track in tracks) {
+            val t = p.addTrack("Faixa ${p.tracks.size + 1}")
+            track.sortBy { it.start }
+            for (i in track.indices) {
+                val n = track[i]
+                val next = track.getOrNull(i + 1)
+                var e = n.end
+                if (next != null && next.start < e) e = next.start
+                if (e - n.start < 15) continue
+                if (t.notes.isNotEmpty() && t.notes.last().position == n.start) continue
+                t.notes.add(Note(p.newId(), n.start, e - n.start, n.tone, n.lyric?.takeIf { it.isNotEmpty() } ?: defaultLyric))
+            }
         }
         return p
     }

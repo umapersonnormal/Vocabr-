@@ -168,6 +168,18 @@ object I18n {
         "system_default" to arrayOf("Padrão do sistema", "System default"),
         "suggestions" to arrayOf("Sugestões do voicebank", "Voicebank suggestions"),
         "resampler" to arrayOf("Resampler", "Resampler"),
+        "add_track" to arrayOf("Adicionar faixa", "Add track"),
+        "tracks" to arrayOf("Faixas", "Tracks"),
+        "n_tracks" to arrayOf("%d faixas", "%d tracks"),
+        "mute" to arrayOf("Mudo", "Mute"),
+        "solo" to arrayOf("Solo", "Solo"),
+        "track_menu" to arrayOf("Opções da faixa", "Track options"),
+        "move_up" to arrayOf("Mover para cima", "Move up"),
+        "move_down" to arrayOf("Mover para baixo", "Move down"),
+        "duplicate_track" to arrayOf("Duplicar faixa", "Duplicate track"),
+        "delete_track" to arrayOf("Excluir faixa", "Delete track"),
+        "last_track" to arrayOf("O projeto precisa de pelo menos uma faixa.", "The project needs at least one track."),
+        "no_voice_short" to arrayOf("sem voz", "no voice"),
         "default_lyric" to arrayOf("Letra padrão para novas notas", "Default lyric for new notes"),
     )
 

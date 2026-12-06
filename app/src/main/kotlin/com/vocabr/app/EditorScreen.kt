@@ -26,7 +26,7 @@ import com.vocabr.core.project.Note
 import com.vocabr.core.render.RPhoneme
 import java.io.File
 
-/** Main editor: top bar, voice panel, tools, piano roll, expression lane, properties, transport. */
+/** Main editor: top bar, track list, tools, piano roll, expression lane, properties, transport. */
 class EditorScreen(val act: MainActivity, val ctl: EditorController) : EditorController.Listener {
     private val c = act
     private val app = ctl.app
@@ -35,15 +35,12 @@ class EditorScreen(val act: MainActivity, val ctl: EditorController) : EditorCon
     private val lane = ExpressionLaneView(c, ctl, vp, roll.keysW)
     private val props = PropertiesPanel(c, ctl, { roll.invalidate(); lane.invalidate() }, { showPhonemeDialog(it) })
     private val wide = c.resources.configuration.screenWidthDp >= 720
+    private val trackPanel = com.vocabr.app.ui.TrackPanel(act, ctl)
     val root = Ui.vertical(c) { setBackgroundColor(Theme.bg) }
 
     private lateinit var titleView: TextView
     private lateinit var undoBtn: View
     private lateinit var redoBtn: View
-    private lateinit var voiceName: TextView
-    private lateinit var voiceLang: TextView
-    private lateinit var phonemizerChip: TextView
-    private lateinit var avatar: ImageView
     private lateinit var playBtn: android.widget.ImageButton
     private lateinit var timeView: TextView
     private lateinit var bpmChip: TextView
@@ -53,7 +50,6 @@ class EditorScreen(val act: MainActivity, val ctl: EditorController) : EditorCon
     private lateinit var laneHolder: View
     private val toolButtons = HashMap<PianoRollView.Tool, View>()
     private lateinit var quantChip: TextView
-    private var voicePanelBody: View? = null
 
     private var playWasOn = false
     private val ticker = object : Runnable {
@@ -94,28 +90,8 @@ class EditorScreen(val act: MainActivity, val ctl: EditorController) : EditorCon
             addView(Ui.iconButton(c, Icon.SAVE, t("save")) { saveProject() })
             addView(Ui.iconButton(c, Icon.MORE, t("settings")) { overflow(it) })
         }, Ui.lp())
-        // ---- voice panel
-        root.addView(Ui.horizontal(c, dp(8f)) {
-            background = Theme.rounded(Theme.panel2, Theme.dp(c, 16f))
-            avatar = ImageView(c).apply {
-                scaleType = ImageView.ScaleType.CENTER_CROP
-                background = Theme.rounded(Theme.panel3, Theme.dp(c, 22f)); clipToOutline = true
-                setOnClickListener { act.openLibrary(pick = true) }
-            }
-            addView(avatar, LinearLayout.LayoutParams(dp(44f), dp(44f)))
-            addView(Ui.vertical(c) {
-                setPadding(dp(10f), 0, dp(6f), 0)
-                voiceName = Ui.text(c, "", 15f, Theme.text, true).apply { setSingleLine(true); ellipsize = android.text.TextUtils.TruncateAt.END }
-                addView(voiceName)
-                addView(Ui.horizontal(c) {
-                    voiceLang = Ui.text(c, "", 12f, Theme.text2).apply { setPadding(0, 0, dp(8f), 0) }
-                    addView(voiceLang)
-                    phonemizerChip = Ui.chip(c, "") { pickPhonemizer() }
-                    addView(phonemizerChip)
-                }, Ui.lp().apply { topMargin = dp(4f) })
-            }, Ui.lp(0, Ui.WRAP, 1f))
-            addView(Ui.button(c, t("change_voice"), icon = Icon.VOICE) { act.openLibrary(pick = true) })
-        }, Ui.lp().apply { setMargins(dp(8f), dp(6f), dp(8f), dp(2f)) })
+        // ---- tracks
+        root.addView(trackPanel.view, Ui.lp())
         // ---- tools row
         root.addView(HorizontalScrollView(c).apply {
             isHorizontalScrollBarEnabled = false
@@ -189,7 +165,7 @@ class EditorScreen(val act: MainActivity, val ctl: EditorController) : EditorCon
                 })
                 addView(SeekBar(c).apply {
                     visibility = if (c.resources.configuration.screenWidthDp >= 600) View.VISIBLE else View.GONE
-                    max = 100; progress = ((ctl.project.trackVolume + 24) / 30 * 100).toInt().coerceIn(0, 100)
+                    max = 100; progress = ((ctl.track.volume + 24) / 30 * 100).toInt().coerceIn(0, 100)
                     progressTintList = android.content.res.ColorStateList.valueOf(Theme.accent); thumbTintList = progressTintList
                     setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                         override fun onProgressChanged(s: SeekBar, p: Int, u: Boolean) { if (u) ctl.player.setTrackVolume(p / 100f) }
@@ -273,19 +249,11 @@ class EditorScreen(val act: MainActivity, val ctl: EditorController) : EditorCon
         updateTime()
     }
 
-    override fun onVoiceChanged() {
-        val vb = ctl.voicebank
-        voiceName.text = when { ctl.voicebankLoading -> t("loading_voice"); vb == null -> t("no_voice"); else -> vb.name }
-        voiceLang.text = vb?.let { (it.language ?: "?").uppercase() + " · ${it.otos.size} ${t("aliases")}" } ?: t("need_voice")
-        phonemizerChip.text = (PhonemizerRegistry.byId(ctl.project.phonemizerId)?.tag ?: "—") + " ▾"
-        phonemizerChip.visibility = if (vb != null) View.VISIBLE else View.GONE
-        avatar.setImageDrawable(null)
-        val file = vb?.avatarFile()
-        if (file != null) app.io.execute {
-            val bmp = try { BitmapFactory.decodeFile(file.path) } catch (e: Throwable) { null }
-            app.runOnMain { if (bmp != null && ctl.voicebank === vb) avatar.setImageBitmap(bmp) }
-        } else avatar.setImageDrawable(IconDrawable(Icon.VOICE, Theme.text2, Ui.dp(c, 24f)))
-        onRenderState()
+    override fun onVoiceChanged() { trackPanel.rebuild(); onRenderState() }
+
+    override fun onTracksChanged() {
+        trackPanel.rebuild(); roll.invalidate(); lane.invalidate()
+        if (propsHolder.visibility == View.VISIBLE) props.rebuild()
     }
 
     override fun onMessage(msg: String) { Ui.toast(c, msg) }
@@ -294,11 +262,11 @@ class EditorScreen(val act: MainActivity, val ctl: EditorController) : EditorCon
     private fun preview(n: Note) {
         if (n.id == -1L) {
             val vb = ctl.voicebank ?: return
-            val p = com.vocabr.core.project.Project(); p.bpm = ctl.project.bpm; p.phonemizerId = ctl.project.phonemizerId
-            p.addNote(0, 480, n.tone, n.lyric)
+            val p = com.vocabr.core.project.Project(); p.bpm = ctl.project.bpm; p.tracks[0].phonemizerId = ctl.track.phonemizerId
+            p.addNote(p.tracks[0], 0, 480, n.tone, n.lyric)
             app.renderHandler.post {
                 try {
-                    val plan = com.vocabr.core.render.RenderPlanner.plan(p, vb, PhonemizerRegistry.create(p.phonemizerId))
+                    val plan = com.vocabr.core.render.RenderPlanner.plan(p, vb, PhonemizerRegistry.create(p.tracks[0].phonemizerId))
                     val r = app.engine.render(plan)
                     if (r.samples.isNotEmpty()) app.runOnMain { ctl.player.play(r.samples, r.startMs, r.startMs) }
                 } catch (e: Exception) {}
@@ -328,7 +296,7 @@ class EditorScreen(val act: MainActivity, val ctl: EditorController) : EditorCon
         val rec = PhoneticSystemDetector.analyze(vb)
         val all = PhonemizerRegistry.all
         val labels = all.map { it.tag + " — " + it.name + if (it.id == rec.phonemizerId) "  ★ ${t("recommended")}" else "" }
-        Ui.choose(c, t("phonemizer") + " (${t("detected")}: ${rec.system})", labels, all.indexOfFirst { it.id == ctl.project.phonemizerId }) { i ->
+        Ui.choose(c, t("phonemizer") + " (${t("detected")}: ${rec.system})", labels, all.indexOfFirst { it.id == ctl.track.phonemizerId }) { i ->
             ctl.setPhonemizer(all[i].id)
         }
     }
@@ -358,7 +326,7 @@ class EditorScreen(val act: MainActivity, val ctl: EditorController) : EditorCon
     private fun volumeDialog() {
         val box = Ui.vertical(c, Ui.dp(c, 20f))
         box.addView(Ui.slider(c, t("volume") + " (%)", 0.0, 100.0, ctl.player.volume * 100.0, 1.0, onChange = { v -> ctl.player.setTrackVolume((v / 100).toFloat()) }))
-        box.addView(Ui.slider(c, t("volume") + " (dB, mix)", -24.0, 6.0, ctl.project.trackVolume, 0.5, { "%.1f dB".format(it) }, onChange = { v -> ctl.project.trackVolume = v }, onCommit = { ctl.beginEdit(); ctl.commit() }))
+        box.addView(Ui.slider(c, t("volume") + " (dB, mix)", -24.0, 6.0, ctl.track.volume, 0.5, { "%.1f dB".format(it) }, onChange = { v -> ctl.track.volume = v }, onCommit = { ctl.beginEdit(); ctl.commit() }))
         Ui.dialog(c).setTitle(t("volume")).setView(box).setPositiveButton(t("ok"), null).show()
     }
 
@@ -378,7 +346,7 @@ class EditorScreen(val act: MainActivity, val ctl: EditorController) : EditorCon
                 4 -> act.confirmUnsaved { act.pickImportFile() }
                 5 -> act.exportWav()
                 6 -> if (ctl.selection.isNotEmpty()) ctl.previewNotes(ctl.selection.toSet())
-                7 -> ctl.select(ctl.project.notes.map { it.id })
+                7 -> ctl.select(ctl.notes.map { it.id })
                 8 -> editTempo()
                 9 -> act.openLibrary(pick = true)
                 10 -> act.openSettings()
@@ -387,7 +355,7 @@ class EditorScreen(val act: MainActivity, val ctl: EditorController) : EditorCon
     }
 
     fun showPhonemeDialog(ph: RPhoneme) {
-        val note = ctl.project.notes.firstOrNull { it.id == ph.note.id } ?: return
+        val note = ctl.notes.firstOrNull { it.id == ph.note.id } ?: return
         val vb = ctl.voicebank
         val ov = note.override(ph.index)
         val box = Ui.vertical(c, Ui.dp(c, 18f))

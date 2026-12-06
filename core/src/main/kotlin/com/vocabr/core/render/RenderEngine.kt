@@ -10,6 +10,7 @@ import com.vocabr.core.music.TimeAxis
 import com.vocabr.core.project.Note
 import com.vocabr.core.project.PitchPoint
 import com.vocabr.core.project.Project
+import com.vocabr.core.project.Track
 
 /** 64-bit FNV-1a hasher for cache keys. */
 class Hasher {
@@ -92,8 +93,8 @@ class RenderEngine(
             for (i in a.indices) { val o = off + i; if (o >= 0 && o < out.size) out[o] += a[i] }
         }
         // DYN curve + track volume
-        val trackGain = MusicMath.decibelToLinear(plan.project.trackVolume)
-        val dyn = plan.project.dyn
+        val trackGain = MusicMath.decibelToLinear(plan.track.volume)
+        val dyn = plan.track.dyn
         for (i in out.indices step 64) {
             val ms = songStart + i * 1000.0 / 44100
             val g = trackGain * (if (dyn.isEmpty) 1.0 else MusicMath.decibelToLinear(dyn.sample(axis.msPosToNonExactTickPos(ms))))
@@ -105,6 +106,20 @@ class RenderEngine(
 
     private fun msToSample(ms: Double) = Math.round(ms * 44.1).toInt()
 
+    /** Renders every audible track of the project (solo/mute respected) and mixes them. */
+    fun renderProject(plans: List<RenderPlan>, cancel: CancellationToken? = null, progress: ((Float) -> Unit)? = null): RenderResult {
+        val audible = plans.firstOrNull()?.project?.audibleTracks()?.map { it.id }?.toSet() ?: emptySet()
+        val use = plans.filter { it.track.id in audible }
+        val results = ArrayList<RenderResult>()
+        for ((i, pl) in use.withIndex()) {
+            cancel?.check()
+            results.add(render(pl, cancel) { f -> progress?.invoke((i + f) / use.size) })
+        }
+        return mix(results)
+    }
+
+
+
     /** Renders a phrase; returns audio starting at (first phone position - its preutter). */
     fun renderPhrase(plan: RenderPlan, phrase: List<RPhoneme>, axis: TimeAxis, cancel: CancellationToken?): Pair<FloatArray, Boolean> {
         val first = phrase.first()
@@ -113,7 +128,7 @@ class RenderEngine(
         // pitch curve on a 5-tick grid (port of RenderPhrase)
         val pitchStart = Math.floor(axis.msPosToNonExactTickPos(phraseStartMs)).toInt() - 5
         val phraseEndTick = phrase.last().end + 480
-        val pitches = computePitch(plan.project, plan.axis, pitchStart, phraseEndTick)
+        val pitches = computePitch(plan.track, plan.axis, pitchStart, phraseEndTick)
         val items = phrase.map { makeItem(plan, it, axis, pitches, pitchStart) }
         val ph = Hasher()
         ph.str(wavtool.id); ph.dbl(phraseStartMs)
@@ -185,9 +200,26 @@ class RenderEngine(
     }
 
     companion object {
+        /** Sums several renders on a common timeline. */
+        fun mix(results: List<RenderResult>): RenderResult {
+            val nonEmpty = results.filter { it.samples.isNotEmpty() }
+            val errors = results.flatMap { it.errors }
+            if (nonEmpty.isEmpty()) return RenderResult(FloatArray(0), 0.0, 0, 0, errors)
+            if (nonEmpty.size == 1) return RenderResult(nonEmpty[0].samples, nonEmpty[0].startMs, results.sumOf { it.phrasesRendered }, results.sumOf { it.phrasesFromCache }, errors)
+            val start = nonEmpty.minOf { it.startMs }
+            var len = 0
+            for (r in nonEmpty) len = maxOf(len, Math.round((r.startMs - start) * 44.1).toInt() + r.samples.size)
+            val out = FloatArray(len)
+            for (r in nonEmpty) {
+                val off = Math.round((r.startMs - start) * 44.1).toInt()
+                for (i in r.samples.indices) out[off + i] += r.samples[i]
+            }
+            return RenderResult(out, start, results.sumOf { it.phrasesRendered }, results.sumOf { it.phrasesFromCache }, errors)
+        }
+
         /** Pitch in cents (absolute, tone*100) every 5 ticks from [pitchStart]. Port of RenderPhrase pitch construction. */
-        fun computePitch(project: Project, axis: TimeAxis, pitchStart: Int, endTick: Int): FloatArray {
-            val all = project.notes
+        fun computePitch(track: Track, axis: TimeAxis, pitchStart: Int, endTick: Int): FloatArray {
+            val all = track.notes
             val notes = all.filter { it.end > pitchStart && it.position < endTick }.sortedBy { it.position }.toMutableList()
             val n = ((endTick - pitchStart) / 5 + 1).coerceAtLeast(1)
             val pitches = FloatArray(n)
@@ -236,7 +268,7 @@ class RenderEngine(
                 }
             }
             // PITD
-            val pitd = project.pitd
+            val pitd = track.pitd
             if (!pitd.isEmpty) for (i in 0 until n) pitches[i] += pitd.sample((pitchStart + i * 5).toDouble()).toFloat()
             return pitches
         }
