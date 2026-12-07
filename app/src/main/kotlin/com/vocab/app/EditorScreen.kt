@@ -119,14 +119,16 @@ class EditorScreen(val act: MainActivity, val ctl: EditorController) : EditorCon
         val col = Ui.vertical(c)
         col.addView(roll, Ui.lp(Ui.MATCH, 0, 1f))
         laneHolder = Ui.vertical(c) {
-            addView(Ui.horizontal(c) {
+            addView(HorizontalScrollView(c).apply {
+                isHorizontalScrollBarEnabled = false
                 setBackgroundColor(Theme.panel)
-                for (k in ExpressionLaneView.Kind.values()) addView(Ui.chip(c, t(k.key)) { lane.kind = k }.apply {
-                    (layoutParams as? LinearLayout.LayoutParams)
-                }, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { setMargins(dp(3f), dp(3f), dp(3f), dp(3f)) })
-                addView(View(c), Ui.lp(0, 1, 1f))
-                addView(Ui.chip(c, "⌫") { v -> lane.eraser = !lane.eraser; (v as TextView).setTextColor(if (lane.eraser) Theme.accent else Theme.text) })
-            })
+                addView(Ui.horizontal(c) {
+                    for (k in ExpressionLaneView.Kind.values()) addView(Ui.chip(c, t(k.key)) { lane.kind = k }.apply { setSingleLine(true) },
+                        LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { setMargins(dp(3f), dp(3f), dp(3f), dp(3f)) })
+                    addView(Ui.chip(c, "⌫") { v -> lane.eraser = !lane.eraser; (v as TextView).setTextColor(if (lane.eraser) Theme.accent else Theme.text) },
+                        LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { setMargins(dp(10f), dp(3f), dp(3f), dp(3f)) })
+                })
+            }, Ui.lp())
             addView(lane, Ui.lp(Ui.MATCH, dp(96f)))
         }
         col.addView(laneHolder, Ui.lp())

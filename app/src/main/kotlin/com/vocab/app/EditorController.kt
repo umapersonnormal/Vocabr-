@@ -88,7 +88,15 @@ class EditorController(val app: AppState) {
     private fun message(m: String) { listeners.toList().forEach { it.onMessage(m) } }
 
     // ---------------- project lifecycle ----------------
+    /** Replaces the core's default (Portuguese) project/track names with the app language. */
+    private fun localizeDefaultNames(p: Project) {
+        if (p.name == "Novo projeto") p.name = t("new_project")
+        val re = Regex("^Faixa (\\d+)$")
+        for (tr in p.tracks) re.find(tr.name)?.let { tr.name = I18n.f("track_name", it.groupValues[1].toInt()) }
+    }
+
     fun load(p: Project, file: File?) {
+        localizeDefaultNames(p)
         player.stop()
         renderToken?.cancel()
         project = p; projectFile = file; dirty = false
@@ -251,7 +259,7 @@ class EditorController(val app: AppState) {
     fun addTrack(): Track {
         beginEdit()
         val src = track
-        val t = project.addTrack()
+        val t = project.addTrack(I18n.f("track_name", project.tracks.size + 1))
         t.voicebankId = src.voicebankId; t.phonemizerId = src.phonemizerId
         voicebanks[t.id] = voicebanks[src.id]
         commit()

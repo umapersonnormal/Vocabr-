@@ -70,7 +70,7 @@ class MobileUiTest {
     }
 
     @Test fun firstRunEditorAndSynthesis() {
-        org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences("vocab", 0).edit().putString("lang", "pt-BR").commit()
+        org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences("vocab", 0).edit().putString("lang", "pt-BR").commit(); I18n.setLanguage("pt-BR")
         val act = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         layout(act)
         val home = texts(act.window.decorView)
@@ -141,7 +141,7 @@ class MobileUiTest {
     @Test fun realVoicebankInApp() {
         val zip = System.getenv("VOCAB_REAL_VOICEBANK_ZIP")
         org.junit.Assume.assumeTrue(zip != null && File(zip).isFile)
-        org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences("vocab", 0).edit().putString("lang", "pt-BR").commit()
+        org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences("vocab", 0).edit().putString("lang", "pt-BR").commit(); I18n.setLanguage("pt-BR")
         val act = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         val res = com.vocab.core.voicebank.VoicebankInstaller(act.app.libraryDir).installZip(File(zip!!))
         val id = act.app.idOf(res.installedDirs[0])
@@ -173,7 +173,7 @@ class MobileUiTest {
     }
 
     @Test fun multipleTracks() {
-        org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences("vocab", 0).edit().putString("lang", "pt-BR").commit()
+        org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences("vocab", 0).edit().putString("lang", "pt-BR").commit(); I18n.setLanguage("pt-BR")
         val act = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         SyntheticVoicebank.create(File(act.app.libraryDir, "synthetic-a"), "cv", 220.0, "Voz A")
         SyntheticVoicebank.create(File(act.app.libraryDir, "synthetic-b"), "cv", 300.0, "Voz B")
@@ -221,6 +221,7 @@ class MobileUiTest {
     }
 
     @Test fun pitchPointsAndPitchDrawing() {
+        I18n.setLanguage("pt-BR")
         val act = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         act.newProject(); layout(act)
         val roll = find(act.window.decorView) { it is PianoRollView } as PianoRollView
@@ -256,6 +257,7 @@ class MobileUiTest {
     }
 
     @Test fun phonemeEditorDoesNotCrash() {
+        I18n.setLanguage("pt-BR")
         val act = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         SyntheticVoicebank.create(File(act.app.libraryDir, "synthetic-ph"), "cv", 220.0, "Voz F")
         act.newProject()
@@ -283,5 +285,27 @@ class MobileUiTest {
         val toggle = find(act.window.decorView) { it.contentDescription == "Propriedades" || it.contentDescription == "Properties" }!!
         toggle.performClick(); layout(act)
         shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    /** Opens the home screen and the editor in every language and saves screenshots for visual checking. */
+    @Test fun everyLanguageRenders() {
+        for ((code, _) in I18n.LANGS) {
+            org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences("vocab", 0).edit().putString("lang", code).commit()
+            I18n.setLanguage(code)
+            val act = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+            act.app.prefs.edit().putString("lang", code).commit(); I18n.setLanguage(code); act.showHome()
+            layout(act)
+            assertTrue(code, texts(act.window.decorView).contains(I18n.t("new_project")))
+            shot(act.window.decorView, "lang-$code-home")
+            act.newProject(); layout(act)
+            assertTrue(code, texts(act.window.decorView).any { it.contains(I18n.t("add_track")) })
+            assertTrue(code, texts(act.window.decorView).contains(I18n.f("track_name", 1)))
+            shot(act.window.decorView, "lang-$code-editor")
+            act.openSettings(); layout(act)
+            assertTrue(code, texts(act.window.decorView).contains(I18n.LANGS.first { it.first == code }.second))
+            shot(act.window.decorView, "lang-$code-settings")
+            act.finish()
+        }
+        I18n.setLanguage("pt-BR")
     }
 }

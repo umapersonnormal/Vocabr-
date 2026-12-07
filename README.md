@@ -59,6 +59,12 @@ quando o banco tem esse alias, como o Kasane Teto 単独音).
 Caches: análise de cada WAV (LRU por memória, f0 do YIN persistido no cache do app), saída de cada item do resampler
 e de cada frase (hash dos parâmetros) — editar uma nota re-renderiza só a frase afetada.
 
+## Idiomas da interface
+
+Português (Brasil), English, 日本語, 简体中文, 한국어, Español, 繁體中文, Русский, Français, Deutsch, Bahasa Indonesia, Italiano, Polski e ไทย.
+Traduções em `app/src/main/resources/com/vocab/app/i18n/<código>.txt`; `I18nTest` verifica chaves, marcadores `%d` e que o texto está traduzido,
+e `MobileUiTest.everyLanguageRenders` abre as telas em cada idioma (capturas em `app/build/screenshots/lang-*`).
+
 ## Build
 
 Pré-requisitos: JDK 21, Gradle 8.14, `git`, `curl`.

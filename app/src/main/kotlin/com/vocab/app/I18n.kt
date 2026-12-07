@@ -3,20 +3,58 @@ package com.vocab.app
 import java.util.Locale
 
 /**
- * String table. Column 0 = Português (Brasil) (default), column 1 = English.
- * To add a language, add a column and an entry in [LANGS].
+ * String table. Column 0 = Português (Brasil) (default), column 1 = English (fallback for every language).
+ * The other languages live in resources/com/vocab/app/i18n/<code>.txt ("key=value" per line, UTF-8);
+ * a missing key falls back to English. To add a language, add a file and an entry in [LANGS].
  */
 object I18n {
-    val LANGS = listOf("pt-BR" to "Português (Brasil)", "en" to "English")
+    val LANGS = listOf(
+        "pt-BR" to "Português (Brasil)", "en" to "English", "ja" to "日本語", "zh-CN" to "简体中文", "ko" to "한국어",
+        "es" to "Español", "zh-TW" to "繁體中文", "ru" to "Русский", "fr" to "Français", "de" to "Deutsch",
+        "id" to "Bahasa Indonesia", "it" to "Italiano", "pl" to "Polski", "th" to "ไทย",
+    )
     @Volatile var lang: Int = 0
+    @Volatile private var extra: Map<String, String>? = null
+    @Volatile var code: String = "pt-BR"
+        private set
 
-    fun setLanguage(code: String?) {
-        lang = when {
-            code == null || code == "system" -> if (Locale.getDefault().language == "pt") 0 else 1
-            code.startsWith("en") -> 1
-            else -> 0
+    /** Maps the device locale to one of [LANGS]. */
+    fun systemCode(locale: Locale = Locale.getDefault()): String {
+        val l = locale.language
+        return when {
+            l == "pt" -> "pt-BR"
+            l == "zh" -> if (locale.script == "Hant" || locale.country in setOf("TW", "HK", "MO")) "zh-TW" else "zh-CN"
+            l == "in" || l == "id" -> "id"
+            LANGS.any { it.first == l } -> l
+            else -> "en"
         }
     }
+
+    fun setLanguage(c: String?) {
+        val target = if (c == null || c == "system") systemCode() else c
+        when {
+            target.startsWith("pt") -> { lang = 0; extra = null; code = "pt-BR" }
+            target == "en" || load(target) == null -> { lang = 1; extra = null; code = "en" }
+            else -> { lang = 1; extra = load(target); code = target }
+        }
+    }
+
+    fun load(c: String): Map<String, String>? {
+        val stream = I18n::class.java.getResourceAsStream("/com/vocab/app/i18n/$c.txt") ?: return null
+        val m = HashMap<String, String>()
+        stream.bufferedReader(Charsets.UTF_8).useLines { lines ->
+            for (line in lines) {
+                val i = line.indexOf('=')
+                if (i > 0) m[line.substring(0, i).trim()] = line.substring(i + 1)
+            }
+        }
+        return m
+    }
+
+    /** Keys of the built-in table (used by the translation checks). */
+    val keys: Set<String> get() = table.keys
+    /** Long license text: Portuguese and English only, other languages show the English text. */
+    val englishOnlyKeys = setOf("about_text")
 
     private val table: Map<String, Array<String>> = mapOf(
         "app_name" to arrayOf("Vocab", "Vocab"),
@@ -184,10 +222,14 @@ object I18n {
         "tool_pitch_points" to arrayOf("Pontos de pitch (toque duas vezes para criar, arraste para mover)", "Pitch points (double-tap to add, drag to move)"),
         "tool_pitch_draw" to arrayOf("Desenhar pitch à mão", "Draw pitch by hand"),
         "delete_point" to arrayOf("Excluir ponto", "Delete point"),
+        "resampler_desc" to arrayOf("PSOLA (integrado) · Wavtool: OpenUtau SharpWavtool (port)", "PSOLA (built-in) · Wavtool: OpenUtau SharpWavtool (port)"),
+        "about_text" to arrayOf(SettingsScreen.ABOUT, SettingsScreen.ABOUT_EN),
+        "track_name" to arrayOf("Faixa %d", "Track %d"),
         "default_lyric" to arrayOf("Letra padrão para novas notas", "Default lyric for new notes"),
     )
 
     fun t(key: String): String {
+        extra?.get(key)?.let { return it }
         val row = table[key] ?: return key
         return row.getOrNull(lang) ?: row[0]
     }
