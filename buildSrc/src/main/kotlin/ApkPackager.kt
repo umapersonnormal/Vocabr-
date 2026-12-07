@@ -113,17 +113,17 @@ object ApkPackager {
         if (ks.isFile) return
         ks.parentFile.mkdirs()
         val p = ProcessBuilder("keytool", "-genkeypair", "-keystore", ks.path, "-storetype", "PKCS12", "-storepass", password,
-            "-keypass", password, "-alias", "vocabr", "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000",
-            "-dname", "CN=Vocabr, O=Vocabr, C=BR").inheritIO().start()
+            "-keypass", password, "-alias", "vocab", "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000",
+            "-dname", "CN=Vocab, O=Vocab, C=BR").inheritIO().start()
         if (p.waitFor() != 0) throw RuntimeException("keytool falhou")
     }
 
     fun sign(unsigned: File, signed: File, ks: File, password: String, minSdk: Int) {
         val store = KeyStore.getInstance("PKCS12")
         ks.inputStream().use { store.load(it, password.toCharArray()) }
-        val key = store.getKey("vocabr", password.toCharArray()) as PrivateKey
-        val cert = store.getCertificate("vocabr") as X509Certificate
-        val cfg = ApkSigner.SignerConfig.Builder("vocabr", key, listOf(cert)).build()
+        val key = store.getKey("vocab", password.toCharArray()) as PrivateKey
+        val cert = store.getCertificate("vocab") as X509Certificate
+        val cfg = ApkSigner.SignerConfig.Builder("vocab", key, listOf(cert)).build()
         signed.delete()
         ApkSigner.Builder(listOf(cfg)).setInputApk(unsigned).setOutputApk(signed).setMinSdkVersion(minSdk)
             .setV1SigningEnabled(false).setV2SigningEnabled(true).build().sign()

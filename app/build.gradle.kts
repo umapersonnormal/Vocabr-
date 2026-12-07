@@ -12,8 +12,8 @@ plugins {
  */
 val androidJar = rootProject.file("third_party/android-34/android.jar")
 val r8Jar = rootProject.file("third_party/r8/r8lib.jar")
-val appVersionCode = 4
-val appVersionName = "0.4.0"
+val appVersionCode = 5
+val appVersionName = "0.5.0"
 val minSdk = 26
 val targetSdk = 34
 
@@ -45,7 +45,7 @@ dependencies {
 tasks.test {
     useJUnit()
     maxHeapSize = "3g"
-    systemProperty("vocabr.screenshots", layout.buildDirectory.dir("screenshots").get().asFile.path)
+    systemProperty("vocab.screenshots", layout.buildDirectory.dir("screenshots").get().asFile.path)
     jvmArgs("-Dfile.encoding=UTF-8")
     systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
     systemProperty("robolectric.dependency.repo.id", "gcs-central")
@@ -73,20 +73,20 @@ val dex by tasks.registering(JavaExec::class) {
 val packageApk by tasks.registering {
     group = "android"
     dependsOn(dex)
-    val unsigned = layout.buildDirectory.file("outputs/apk/vocabr-unsigned.apk")
-    val signed = layout.buildDirectory.file("outputs/apk/vocabr-$appVersionName.apk")
+    val unsigned = layout.buildDirectory.file("outputs/apk/vocab-unsigned.apk")
+    val signed = layout.buildDirectory.file("outputs/apk/vocab-$appVersionName.apk")
     inputs.files(dex, configurations.runtimeClasspath, file("src/main/res/ic_launcher.png"))
     outputs.files(unsigned, signed)
     doLast {
         val input = ApkPackager.Input(
-            androidJar, "com.vocabr.app", appVersionCode, appVersionName, minSdk, targetSdk,
-            layout.buildDirectory.dir("dex").get().asFile, file("src/main/res/ic_launcher.png"), "Vocabr",
+            androidJar, "com.vocab.app", appVersionCode, appVersionName, minSdk, targetSdk,
+            layout.buildDirectory.dir("dex").get().asFile, file("src/main/res/ic_launcher.png"), "Vocab",
             listOf(appJar.get().archiveFile.get().asFile) + configurations.runtimeClasspath.get().files.filter { it.name.endsWith(".jar") },
-            "com.vocabr.app.MainActivity",
+            "com.vocab.app.MainActivity",
         )
         ApkPackager.buildUnsigned(input, unsigned.get().asFile)
-        val pw = (project.findProperty("vocabr.keystorePassword") as String?) ?: "vocabr-local"
-        val ks = File((project.findProperty("vocabr.keystore") as String?) ?: (System.getProperty("user.home") + "/.vocabr/vocabr-signing.p12"))
+        val pw = (project.findProperty("vocab.keystorePassword") as String?) ?: "vocab-local"
+        val ks = File((project.findProperty("vocab.keystore") as String?) ?: (System.getProperty("user.home") + "/.vocab/vocab-signing.p12"))
         ApkPackager.ensureKeystore(ks, pw)
         ApkPackager.sign(unsigned.get().asFile, signed.get().asFile, ks, pw, minSdk)
     }

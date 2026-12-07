@@ -12,7 +12,7 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "vocabr"
+rootProject.name = "vocab"
 include(":core", ":app")
 // Test-only shim (see testing/androidx-test-monitor/build.gradle.kts); included when its sources were fetched.
 if (file("third_party/android-test-src/runner/monitor/java").isDirectory) {
