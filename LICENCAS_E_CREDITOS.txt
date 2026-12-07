@@ -1,0 +1,844 @@
+================================================================================
+ VOKANTA - LICENÇAS, DIREITOS AUTORAIS E CRÉDITOS
+================================================================================
+
+Projeto:  Vokanta - sintetizador vocal compatível com voicebanks UTAU, para Android
+Versão:   0.9.0 (o app se chamava "Vocab" até a versão 0.8.1)
+Auditoria de licenças: 07/12/2026 (revise este arquivo a cada nova dependência)
+Arquivo:  LICENCAS_E_CREDITOS.txt, na pasta principal do projeto. Uma cópia idêntica
+          vai dentro do aplicativo (Configurações > Licenças e créditos).
+Textos completos das licenças: no fim deste arquivo (seção 15) e na pasta LICENSES/.
+
+Legenda usada neste arquivo
+  [CONFIRMADO]   verificado diretamente na fonte original (arquivo de licença, cabeçalho
+                 do código, POM do Maven ou comparação byte a byte com o original).
+  [PENDENTE]     não foi possível confirmar; precisa ser verificado antes da publicação.
+  [JURÍDICO]     exige autorização externa ou revisão por um advogado.
+
+Este arquivo é um registro técnico de origem e licenças. Ele não é parecer jurídico.
+
+--------------------------------------------------------------------------------
+ ÍNDICE
+--------------------------------------------------------------------------------
+  1. O que vai dentro do aplicativo (APK / AAB)
+  2. Código original do Vokanta
+  3. Código portado / adaptado do OpenUtau
+  4. Dados incorporados (dicionários, modelos, tabelas)
+  5. Bibliotecas incluídas no aplicativo
+  6. Ferramentas de build (não vão no aplicativo)
+  7. Ferramentas e dados de teste (não vão no aplicativo)
+  8. Algoritmos e referências científicas
+  9. Formatos de arquivo (interoperabilidade)
+ 10. Marcas e nomes de terceiros
+ 11. Voicebanks
+ 12. Ícones, arte e traduções
+ 13. Google Play: políticas verificadas
+ 14. Pendências e itens que exigem autorização ou revisão jurídica
+ 15. Textos completos das licenças
+
+================================================================================
+ 1. O QUE VAI DENTRO DO APLICATIVO (APK / AAB)
+================================================================================
+
+  Componente                         Licença                 Seção
+  ---------------------------------  ----------------------  -----
+  Código do Vokanta (app + core)       ver seção 2             2
+  Código portado do OpenUtau         MIT                     3
+  CMUdict 0.07 (dicionário)          BSD (texto da CMU)      4.1
+  Dicionário ARPAbet-plus            MIT (OpenUtau) + CMU    4.2
+  Modelos G2P ONNX (2 arquivos)      MIT (OpenUtau)          4.3
+  arpasing.template.yaml             MIT (OpenUtau)          4.4
+  kotlin-stdlib 2.1.21               Apache-2.0 (+ partes    5.1
+                                     BSD-3 / BSL-1.0)
+  org.jetbrains:annotations 13.0     Apache-2.0              5.2
+  SnakeYAML 2.3                      Apache-2.0              5.3
+  Código gerado pelo D8 (R8 8.11.18) BSD-3-Clause            6.4
+  Este arquivo (avisos de licença)   -                       -
+
+  O aplicativo NÃO contém: voicebanks, amostras de áudio de terceiros, fontes
+  tipográficas próprias (usa as fontes do sistema Android), imagens de terceiros,
+  bibliotecas nativas (.so), SDKs de anúncios, de análise ou de rede. O manifesto não
+  pede nenhuma permissão (nem acesso à internet).
+
+================================================================================
+ 2. CÓDIGO ORIGINAL DO VOKANTA
+================================================================================
+
+  Abrange: interface Android (app/), motor de síntese (core/), empacotador de APK/AAB
+  (buildSrc/), scripts (tools/), testes e o workflow do GitHub Actions, exceto as
+  partes listadas nas seções 3 a 7.
+  Repositório: https://github.com/umapersonnormal/Vocabr-
+
+  Titular dos direitos: o responsável pelo projeto Vokanta.
+  [PENDENTE] Nome do titular a ser preenchido pelo responsável.
+  Licença do código original: [PENDENTE] NENHUMA LICENÇA FOI ESCOLHIDA AINDA.
+    Sem licença declarada, terceiros não recebem permissão para copiar, modificar ou
+    redistribuir o código original do Vokanta (todos os direitos reservados), mesmo
+    com o repositório público. As partes de terceiros continuam sob as licenças
+    delas (seções 3 a 7), que são todas permissivas e compatíveis com qualquer
+    licença escolhida (aberta ou fechada), desde que os avisos sejam mantidos.
+
+  [JURÍDICO] Grande parte do código, das traduções e dos textos foi escrita com
+    auxílio de inteligência artificial (assistente de programação). Em algumas
+    jurisdições, material produzido sem autoria humana suficiente pode não ser
+    protegido por direito autoral. Isso afeta só a proteção do código próprio do
+    Vokanta (não cria risco de violar direitos de terceiros). Se a proteção do código
+    for importante, consulte um advogado.
+
+================================================================================
+ 3. CÓDIGO PORTADO / ADAPTADO DO OPENUTAU
+================================================================================
+
+  Projeto original: OpenUtau - editor de síntese vocal aberto
+  Repositório:      https://github.com/stakira/OpenUtau
+  Versão conferida: commit ca5096d060de7b9824fbe21268f3a96421c05da0 (01/12/2026)
+  Licença:          MIT [CONFIRMADO no arquivo LICENSE.txt do repositório]
+  Aviso exigido:    "Copyright (c) 2014 StAkira" + texto da licença MIT
+                    (reproduzido na seção 15.1 e em LICENSES/MIT-OpenUtau.txt)
+  Autores:          StAkira e colaboradores do OpenUtau (lista em
+                    https://github.com/stakira/OpenUtau/graphs/contributors).
+                    Autores indicados nos próprios arquivos de origem:
+                      - EN ARPA+ (ArpasingPlusPhonemizer.cs): Cadlaxa
+                      - JA CVVC (JapaneseCVVCPhonemizer.cs): TUBS
+  Condições (MIT):  uso, cópia, modificação, distribuição, sublicença e venda
+                    permitidos, inclusive comercialmente, desde que o aviso de
+                    copyright e o texto da licença acompanhem todas as cópias ou
+                    partes substanciais. Sem garantia.
+  Natureza:         tradução (port) de C# para Kotlin, com adaptações. Não há código
+                    C# do OpenUtau copiado literalmente no aplicativo.
+
+  Arquivo do Vokanta (core/src/main/kotlin/com/vokanta/core/...)  <-  Origem no OpenUtau
+  ------------------------------------------------------------------------------------
+  voicebank/VoicebankLoader.kt     <- OpenUtau.Core/Classic/VoicebankLoader.cs
+  voicebank/Voicebank.kt           <- OpenUtau.Core/Classic/VoiceBank.cs,
+                                      Classic/ClassicSinger.cs (mapeamento de aliases,
+                                      subbanks por cor e faixa de tom)
+  phonemizer/Phonemizer.kt         <- OpenUtau.Core/Api/Phonemizer.cs
+  phonemizer/PhonemizerRunner.kt   <- OpenUtau.Core/Api/PhonemizerRunner.cs
+  phonemizer/DefaultPhonemizer.kt  <- OpenUtau.Core/DefaultPhonemizer.cs
+  phonemizer/JapaneseVCVPhonemizer.kt  <- OpenUtau.Plugin.Builtin/JapaneseVCVPhonemizer.cs
+  phonemizer/JapaneseCVVCPhonemizer.kt <- OpenUtau.Plugin.Builtin/JapaneseCVVCPhonemizer.cs
+                                          (autor original: TUBS)
+  phonemizer/ArpasingPhonemizer.kt <- OpenUtau.Plugin.Builtin/ArpasingPhonemizer.cs,
+                                      PhonemeBasedPhonemizer.cs, LatinDiphonePhonemizer.cs
+  phonemizer/SyllableBasedPhonemizer.kt <- OpenUtau.Plugin.Builtin/SyllableBasedPhonemizer.cs
+  phonemizer/ArpasingPlusPhonemizer.kt  <- OpenUtau.Plugin.Builtin/ArpasingPlusPhonemizer.cs
+                                          (autor original: Cadlaxa)
+  phonemizer/G2p.kt                <- OpenUtau.Core/G2p/ArpabetG2p.cs, ArpabetPlusG2p.cs,
+                                      Api/G2pPack.cs (dicionário + rede G2P; o leitor de
+                                      ONNX e a execução da rede são implementação própria)
+  phonemizer/PhonemizerRegistry.kt <- nomes de classes do OpenUtau usados em
+                                      character.yaml (compatibilidade)
+  render/RenderPlan.kt             <- OpenUtau.Core/Ustx/UPhoneme.cs (duração,
+                                      preutterance/overlap automáticos, envelope)
+  render/RenderEngine.kt           <- OpenUtau.Core/Classic/ResamplerItem.cs,
+                                      Render/RenderPhrase.cs (curva de pitch: notas,
+                                      vibrato, pontos de pitch, PITD)
+  render/Wavtool.kt                <- OpenUtau.Core/Classic/SharpWavtool.cs
+  audio/Resampler.kt               <- regras de esticamento e ganho automático de
+                                      OpenUtau.Core/Render/Worldline.cs e
+                                      Classic/ResamplerItem.cs; o resampler PSOLA em si é
+                                      implementação própria (seção 8). O código nativo
+                                      do Worldline/WORLD NÃO foi usado.
+  audio/PitchAnalysis.kt (FrqReader) <- formato .frq, como lido por
+                                      OpenUtau.Core/Classic/Frq.cs
+  audio/WavIO.kt                   <- conversão para mono como no OpenUtau (ToMono)
+  project/Project.kt               <- OpenUtau.Core/Ustx/UNote.cs (UVibrato, pitch padrão)
+  project/ProjectIO.kt (UstxImporter) <- leitura do formato .ustx do OpenUtau
+  project/ProjectIO.kt (UstImporter)  <- implementação própria; a interpretação de
+                                      PBS/PBW/PBY/PBM e Mode1 seguiu o comportamento do
+                                      UTAU e de OpenUtau.Core/Classic/Ust.cs
+                                      (creditado aqui por precaução)
+  music/MusicMath.kt               <- OpenUtau.Core/Util/MusicMath.cs
+  music/TimeAxis.kt                <- conversão ticks/ms como OpenUtau.Core/Util/TimeAxis.cs
+
+  JapaneseCVPhonemizer.kt: implementação própria (o OpenUtau não tem uma classe
+  "JA CV"); reproduz o comportamento do JA VCV / Default do OpenUtau.
+  Kana.kt: implementação própria (tabelas romaji/kana de Hepburn).
+
+  Testes portados (não vão no app): casos de JaVcvTest, JaCvvcTest, EnArpaTest e
+  EnArpaPlusTest do projeto OpenUtau.Test (MIT), em core/src/test/kotlin/.../phonemizer.
+
+================================================================================
+ 4. DADOS INCORPORADOS (DICIONÁRIOS, MODELOS, TABELAS)
+================================================================================
+
+  Pasta: core/src/main/resources/com/vokanta/core/g2p/ (vão dentro do aplicativo)
+  Todos foram comparados byte a byte com os arquivos do OpenUtau e são idênticos
+  ao conteúdo descompactado. [CONFIRMADO]
+
+  4.1 cmudict-arpabet.txt.gz
+      Origem:    OpenUtau.Core/G2p/Data/g2p-arpabet.zip -> dict.txt
+      Conteúdo:  The CMU Pronouncing Dictionary (CMUdict), versão principal 0.07
+      Autor:     Carnegie Mellon University
+      Licença:   licença estilo BSD de 2 cláusulas, com texto próprio da CMU
+                 [CONFIRMADO no cabeçalho do próprio arquivo, mantido intacto]
+      Aviso:     "Copyright (C) 1993-2015 Carnegie Mellon University. All rights
+                 reserved." + condições e isenção (seção 15.2 e
+                 LICENSES/BSD-2-Clause-CMUdict.txt)
+      Condições: redistribuição permitida; em forma binária, o aviso deve ser
+                 reproduzido na documentação (cumprido por este arquivo, que vai
+                 dentro do app). Uso comercial permitido.
+      Links:     https://github.com/cmusphinx/cmudict
+                 http://www.speech.cs.cmu.edu/cgi-bin/cmudict
+
+  4.2 arpabet-plus-dict.txt.gz
+      Origem:    OpenUtau.Core/G2p/Data/g2p-arpabet-plus.zip -> dict.txt
+      Licença:   distribuído no repositório do OpenUtau, sob a licença MIT do
+                 repositório [CONFIRMADO: sem arquivo de licença próprio no zip].
+      [PENDENTE] O arquivo não traz cabeçalho de origem. O conteúdo parece derivado
+                 do CMUdict (mesmas entradas, com fonemas ARPAbet estendidos). Por
+                 precaução, aplicam-se aqui os avisos do OpenUtau (MIT) E da CMU
+                 (seção 15.2). Confirmar a origem com os autores do EN ARPA+.
+
+  4.3 arpabet-g2p.onnx, arpabet-plus-g2p.onnx (redes neurais grafema->fonema)
+      Origem:    OpenUtau.Core/G2p/Data/g2p-arpabet.zip e g2p-arpabet-plus.zip -> g2p.onnx
+      Licença:   distribuídos no repositório do OpenUtau, sob a licença MIT
+                 [CONFIRMADO: sem licença própria no zip].
+      [PENDENTE] Não há documentação sobre quem treinou os modelos nem com quais
+                 dados (presumivelmente o próprio CMUdict). Confirmar com o projeto
+                 OpenUtau se os pesos estão sob a mesma licença MIT.
+
+  4.4 arpabet-phones.txt, arpabet-plus-phones.txt, arpasing.template.yaml
+      Origem:    g2p-arpabet*.zip -> phones.txt; OpenUtau.Plugin.Builtin/Data/
+                 arpasing.template.yaml
+      Licença:   MIT (OpenUtau) [CONFIRMADO]
+
+================================================================================
+ 5. BIBLIOTECAS INCLUÍDAS NO APLICATIVO
+================================================================================
+
+  Lista conferida com "gradle :app:dependencies --configuration runtimeClasspath".
+
+  5.1 Kotlin Standard Library (org.jetbrains.kotlin:kotlin-stdlib:2.1.21)
+      Autor:     JetBrains s.r.o. e colaboradores do Kotlin
+      Licença:   Apache License 2.0 [CONFIRMADO no POM do Maven Central]
+      Links:     https://github.com/JetBrains/kotlin
+                 https://github.com/JetBrains/kotlin/blob/v2.1.21/license/LICENSE.txt
+      Aviso:     "Copyright 2010-2024 JetBrains s.r.o and respective authors and developers"
+      Código de terceiros dentro da kotlin-stdlib (JVM), segundo
+      https://github.com/JetBrains/kotlin/blob/v2.1.21/license/README.md [CONFIRMADO]:
+        - kotlin/collections: derivado do GWT, (C) 2007-08 Google Inc., Apache-2.0
+        - kotlin/time: Copyright (c) 2007-present, Stephen Colebourne & Michael
+          Nascimento Santos (ThreeTen Backport / JSR-310), licença BSD de 3 cláusulas.
+          Em forma binária, o aviso deve ser reproduzido: seção 15.3 e
+          LICENSES/BSD-3-Clause-ThreeTenBP.txt
+        - kotlin/util/UnsignedJVM.kt: derivado do Guava (UnsignedLongs),
+          (C) 2011 The Guava Authors, Apache-2.0
+        - kotlin/util/MathJVM.kt: derivado das funções matemáticas do Boost,
+          Copyright Eric Ford & Hubert Holin 2001, Boost Software License 1.0
+          (seção 15.4 e LICENSES/BSL-1.0-Boost.txt)
+
+  5.2 JetBrains Java Annotations (org.jetbrains:annotations:13.0)
+      Licença:   Apache License 2.0 [CONFIRMADO no POM]
+      Link:      https://github.com/JetBrains/java-annotations
+
+  5.3 SnakeYAML (org.yaml:snakeyaml:2.3)
+      Autor:     projeto SnakeYAML ("Copyright (c) 2008, SnakeYAML", cabeçalho dos fontes)
+      Licença:   Apache License 2.0 [CONFIRMADO no POM e em LICENSE.txt do projeto]
+      Links:     https://bitbucket.org/snakeyaml/snakeyaml
+      NOTICE:    nenhum arquivo NOTICE foi encontrado no projeto.
+
+  Condições da Apache License 2.0 (resumo; o texto completo está na seção 15.6):
+  uso comercial, modificação e redistribuição permitidos; é obrigatório entregar uma
+  cópia da licença junto, manter os avisos de copyright e de NOTICE e indicar
+  modificações em arquivos alterados. As bibliotecas acima são usadas sem modificação.
+
+================================================================================
+ 6. FERRAMENTAS DE BUILD (NÃO VÃO NO APLICATIVO)
+================================================================================
+
+  6.1 Gradle 8.14 - Apache-2.0 - https://gradle.org
+  6.2 Compilador Kotlin 2.1 (plugin Gradle) - Apache-2.0 - https://github.com/JetBrains/kotlin
+  6.3 JDK 21 (javac, jarsigner, keytool) - GPLv2 com Classpath Exception (OpenJDK).
+      Usado apenas como ferramenta; nada do JDK é incluído no app.
+  6.4 D8/R8 8.11.18 (r8lib.jar)
+      Origem:    bucket oficial do Google https://storage.googleapis.com/r8-releases/
+      Licença:   BSD de 3 cláusulas, "Copyright (c) 2016, the R8 project authors."
+                 [CONFIRMADO no arquivo LICENSE dentro do r8lib.jar]
+      Observação: o D8 converte o bytecode e pode inserir pequenos trechos de código
+                 gerado no app. Por precaução o aviso vai na seção 15.5.
+      Link:      https://r8.googlesource.com/r8
+  6.5 android.jar (Android SDK Platform, API 36)
+      Uso:       apenas para compilar (não é incluído no app).
+      Termos:    Android Software Development Kit License Agreement
+                 https://developer.android.com/studio/terms ; o conteúdo vem do AOSP
+                 (Apache-2.0, https://source.android.com).
+      [PENDENTE] Neste ambiente de desenvolvimento, o arquivo veio de um espelho de
+                 terceiros (https://github.com/Sable/android-platforms), porque o
+                 servidor do SDK do Google estava bloqueado. Para as versões
+                 publicadas, compile com o SDK OFICIAL instalado pelo sdkmanager, após
+                 você mesmo aceitar o contrato de licença do SDK.
+                 tools/fetch-build-tools.sh já usa o SDK oficial quando
+                 $ANDROID_HOME está definido, e o workflow do GitHub Actions usa o SDK
+                 oficial do executor. O arquivo third_party/android-36/SOURCE diz qual
+                 foi a origem do build local.
+  6.6 apksig 2.3.0 (com.android.tools.build:apksig) - Apache-2.0 [CONFIRMADO no POM]
+      Assinatura do APK. https://android.googlesource.com/platform/tools/apksig
+  6.7 Wire 5.5.1 (com.squareup.wire:wire-schema-jvm e wire-runtime) e dependências
+      (Okio 3.9.1, KotlinPoet 2.0.0, entre outras) - Apache-2.0 [CONFIRMADO nos POMs]
+      Uso: só para conferir o AAB. https://github.com/square/wire
+  6.8 Esquemas .proto (buildSrc/src/main/resources/proto/), copiados sem alteração:
+      - Resources.proto, Configuration.proto - Android Open Source Project, Apache-2.0
+        [CONFIRMADO no cabeçalho dos arquivos] - https://android.googlesource.com/platform/frameworks/base/+/main/tools/aapt2/
+      - config.proto - bundletool (Google), Apache-2.0 [CONFIRMADO: licença do
+        repositório; o arquivo não tem cabeçalho] - https://github.com/google/bundletool
+  6.9 bundletool 1.18.3 (só no GitHub Actions) - Apache-2.0 - https://github.com/google/bundletool
+  6.10 Ações do GitHub Actions usadas pelo workflow:
+      actions/checkout, actions/setup-java, actions/upload-artifact,
+      gradle/actions/setup-gradle, reactivecircus/android-emulator-runner.
+      [PENDENTE] Licenças não conferidas nesta auditoria; elas rodam só na infraestrutura
+      do GitHub e não vão no app.
+      A imagem do emulador Android (system image) segue o Android SDK License Agreement.
+
+================================================================================
+ 7. FERRAMENTAS E DADOS DE TESTE (NÃO VÃO NO APLICATIVO)
+================================================================================
+
+  7.1 JUnit 4.13.2 - Eclipse Public License 1.0 - https://junit.org/junit4/
+      (dependência transitiva Hamcrest: [PENDENTE] licença não conferida nesta auditoria)
+  7.2 Robolectric 4.16 - MIT [CONFIRMADO no POM] - https://github.com/robolectric/robolectric
+      Baixa em tempo de teste os jars "android-all-instrumented" (código do AOSP,
+      majoritariamente Apache-2.0) do Maven Central.
+  7.3 androidx.test monitor - Apache-2.0 - código-fonte baixado de
+      https://github.com/android/android-test por tools/fetch-test-deps.sh e compilado
+      localmente (testing/androidx-test-monitor). Não fica no repositório.
+  7.4 Arquivos de teste do OpenUtau (core/src/test/resources/openutau/: oto.ini,
+      character.txt/yaml, arpasing.yaml, readme.txt) - OpenUtau.Test/Files, MIT
+      [CONFIRMADO]; cópia da licença em core/src/test/resources/openutau/LICENSE-OpenUtau.txt.
+      São arquivos de configuração criados para testes (não contêm áudio).
+  7.5 Voicebank sintético dos testes (SyntheticVoicebank.kt): gerado por síntese de
+      formantes no próprio teste. Implementação própria, sem áudio de terceiros.
+  7.6 g2p-onnx-reference.tsv: saídas de referência geradas a partir dos modelos do
+      OpenUtau (seção 4.3) para conferir a implementação própria da rede.
+
+================================================================================
+ 8. ALGORITMOS E REFERÊNCIAS CIENTÍFICAS (implementações próprias)
+================================================================================
+
+  Algoritmos não são protegidos por direito autoral; as implementações abaixo são
+  próprias do Vokanta e citadas como referência acadêmica.
+  - TD-PSOLA (Pitch-Synchronous Overlap-Add): E. Moulines e F. Charpentier, "Pitch-
+    synchronous waveform processing techniques for text-to-speech synthesis using
+    diphones", Speech Communication 9 (1990).
+  - YIN (estimativa de f0): A. de Cheveigné e H. Kawahara, "YIN, a fundamental
+    frequency estimator for speech and music", JASA 111(4), 2002.
+  - Conversão de taxa de amostragem por sinc com janela de Blackman (técnica clássica).
+  - Hash FNV-1a (Fowler-Noll-Vo; domínio público).
+  [PENDENTE] Não foi feita busca de patentes. TD-PSOLA foi objeto de patentes nos anos
+  1990, hoje expiradas pela idade (mais de 20 anos), mas isso não foi verificado
+  formalmente.
+
+================================================================================
+ 9. FORMATOS DE ARQUIVO (INTEROPERABILIDADE)
+================================================================================
+
+  O Vokanta lê e grava formatos de outros programas para permitir a troca de arquivos
+  (interoperabilidade), sem usar código desses programas, exceto o indicado na seção 3.
+  - UTAU: oto.ini, character.txt, prefix.map, .frq, .ust (formatos do UTAU)
+  - OpenUtau: character.yaml, .ustx
+  - VOCALOID 3/4: .vsqx (leitura de notas, andamento e pitch). Implementação própria
+    escrita a partir da estrutura XML do arquivo; nenhum software da Yamaha foi usado.
+  - Standard MIDI File (.mid), WAV (RIFF).
+  - Android App Bundle (.aab): formato do Google, gerado a partir dos esquemas da seção 6.8.
+  [JURÍDICO] A leitura de formatos para interoperabilidade é em geral permitida, mas as
+  regras variam por país. Se a Yamaha ou outro titular fizer alguma objeção, consulte
+  um advogado.
+
+================================================================================
+ 10. MARCAS E NOMES DE TERCEIROS
+================================================================================
+
+  O Vokanta é um projeto independente. Não é afiliado, patrocinado nem endossado por
+  nenhum dos titulares abaixo. Os nomes aparecem apenas para descrever
+  compatibilidade (uso descritivo).
+  - UTAU: programa de síntese vocal criado por 飴屋/菖蒲 (Ameya/Ayame).
+    [PENDENTE] Existência de registro de marca não verificada. Use "compatível com
+    voicebanks UTAU" e nunca o logotipo do UTAU nem frases que sugiram ser o UTAU oficial.
+  - OpenUtau: nome do projeto de StAkira e colaboradores. [PENDENTE] registro de
+    marca não verificado. Use só como crédito ("baseado em código do OpenUtau").
+  - VOCALOID: marca registrada da Yamaha Corporation. [PENDENTE] confirmar o registro
+    nos países de publicação. Aparece apenas como nome do formato .vsqx.
+  - Kasane Teto (重音テト): personagem e voicebank de terceiros (seção 11). Não é usada
+    no app nem nos materiais de divulgação.
+  - Android e Google Play: marcas da Google LLC. Siga as regras de marca do Google ao
+    citar "Disponível no Google Play": https://partnermarketinghub.withgoogle.com/
+  - Kotlin: marca da Kotlin Foundation / JetBrains (citada só como crédito de biblioteca).
+  - Nome "Vokanta" e pacote com.vokanta.app (nome adotado em 07/12/2026, no lugar de "Vocab"):
+    Pesquisa feita em 07/12/2026 (buscas na web e em lojas de apps):
+      * nenhum app, empresa ou marca chamado "Vokanta" foi encontrado;
+      * "vokanta" é uma forma do verbo esperanto "voki" (chamar), uma palavra comum,
+        sem dono;
+      * nomes parecidos encontrados: "Vocana" (app de streaming musical para iPhone),
+        "Voloco" (app de gravação vocal), "canta" (app de afinação, Google Play),
+        "VOKEBOT" (marca registrada nos EUA para software de celular).
+    [PENDENTE][JURÍDICO] Esta pesquisa NÃO substitui uma busca formal de marca. Antes de
+    publicar, pesquise "Vokanta" e grafias parecidas (Vocanta, Vokana) nas classes 9 e
+    42 em: INPI (https://busca.inpi.gov.br), USPTO (https://tmsearch.uspto.gov),
+    EUIPO (https://euipo.europa.eu/eSearch) e WIPO Global Brand Database
+    (https://branddb.wipo.int). Se pretender proteger o nome, um registro de marca no
+    INPI é recomendado. O nome do pacote (com.vokanta.app) não pode mudar depois da
+    publicação na Google Play.
+
+================================================================================
+ 11. VOICEBANKS
+================================================================================
+
+  - Nenhum voicebank é distribuído com o Vokanta, no repositório ou no app. [CONFIRMADO:
+    o histórico do git não contém arquivos de áudio nem de voicebanks]
+  - O usuário importa os voicebanks que tiver. Cada voicebank pertence ao seu autor e
+    tem seus próprios termos. Muitos proíbem uso comercial, redistribuição ou certos
+    conteúdos. O Vokanta mostra o readme/termos do autor na biblioteca de vozes
+    (Biblioteca > voicebank > "Termos de uso do autor") e não concede nenhum direito
+    sobre os voicebanks.
+  - Voicebank usado só em testes locais durante o desenvolvimento (nunca incluído):
+    重音テト音声ライブラリー (Kasane Teto, 単独音), "© 小山乃舞世 2008 All Rights
+    Reserved", termos de 01/04/2011 publicados pela circle ツインドリル (TWINDRILL).
+    Resumo dos termos [CONFIRMADO no arquivo 使用許諾条件.txt do próprio voicebank]:
+      * uso gratuito apenas em atividades NÃO comerciais (inclui dōjin sem fins de
+        lucro);
+      * uso comercial ou além desse escopo exige autorização prévia e separada, hoje
+        tratada pela Crypton Future Media (https://piapro.jp/character_inquiry/);
+      * proibido vender ou distribuir o voicebank, total ou parcialmente, sem
+        autorização do autor;
+      * o personagem (nome e imagem) tem diretrizes próprias:
+        https://kasaneteto.jp/guideline/
+    Consequência prática: não use a voz, o nome nem a imagem da Teto (nem de outro
+    voicebank) em capturas de tela, vídeos, ícone ou descrição da loja sem
+    autorização. [JURÍDICO] Um app que recebe doações pode ser considerado atividade
+    comercial; para demonstrações, use um voicebank cujos termos permitam isso
+    expressamente ou uma voz própria.
+
+================================================================================
+ 12. ÍCONES, ARTE E TRADUÇÕES
+================================================================================
+
+  - Ícone do app (app/src/main/res/ic_launcher.png): arte original, desenhada por
+    código (formas geométricas) durante o desenvolvimento do Vokanta.
+  - Ícones da interface (app/.../ui/Icons.kt): desenhos vetoriais originais em código.
+    Não usam Material Icons nem outro pacote de ícones.
+  - Cores e tema: originais.
+  - Traduções da interface (14 idiomas, app/src/main/resources/com/vokanta/app/i18n/):
+    escritas para o Vokanta (com auxílio de IA), sem uso de arquivos de tradução de
+    outros projetos.
+  - Fontes tipográficas: as do sistema Android (nenhuma fonte é distribuída).
+
+================================================================================
+ 13. GOOGLE PLAY: POLÍTICAS VERIFICADAS
+================================================================================
+
+  [CONFIRMADO] Nível de API alvo: targetSdk 36 (Android 16), exigido para apps novos
+               desde 31/08/2026.
+  [CONFIRMADO] Formato: Android App Bundle assinado com a chave de upload.
+  [CONFIRMADO] Permissões: nenhuma. O app não acessa a internet, não coleta dados,
+               não tem anúncios nem compras. O formulário "Segurança dos dados" pode
+               declarar que nenhum dado é coletado nem compartilhado.
+  [PENDENTE]   Política de privacidade: a Play exige uma URL pública. Rascunho em
+               docs/POLITICA_DE_PRIVACIDADE.md (complete o contato e publique).
+  [PENDENTE]   Doações: dentro do app, só pelo sistema de faturamento do Google Play
+               (Política de Pagamentos). Não coloque links de Pix/PayPal/Ko-fi no app.
+  [PENDENTE]   Ficha da loja (Política de metadados e de Propriedade intelectual):
+               não use "UTAU", "OpenUtau", "VOCALOID" ou nomes de voicebanks no
+               título ou no ícone de forma que sugira afiliação; não use imagens ou
+               vozes de personagens de terceiros; deixe claro que nenhum voicebank
+               vem incluído.
+  [PENDENTE]   Questionário de classificação de conteúdo e declaração de público-alvo
+               (o app não é direcionado a crianças).
+  Links: https://play.google.com/about/developer-content-policy/
+         https://support.google.com/googleplay/android-developer/answer/9858738 (Pagamentos)
+         https://support.google.com/googleplay/android-developer/answer/11926878 (API alvo)
+
+================================================================================
+ 14. PENDÊNCIAS E ITENS QUE EXIGEM AUTORIZAÇÃO OU REVISÃO JURÍDICA
+================================================================================
+
+  Nenhum componente incluído no app exige autorização especial: todos os usados têm
+  licenças permissivas (MIT, BSD, Apache-2.0, BSL-1.0) que permitem uso comercial,
+  desde que os avisos sejam mantidos (cumprido por este arquivo, incluído no app).
+
+  Antes de publicar:
+   1. [PENDENTE] Escolher a licença do código original do Vokanta e preencher o titular (seção 2).
+   2. [PENDENTE] Compilar a versão final com o android.jar do SDK oficial (seção 6.5).
+   3. [PENDENTE][JURÍDICO] Busca de marca para o nome do app (seção 10).
+   4. [PENDENTE] Publicar a política de privacidade (seção 13).
+   5. [PENDENTE] Confirmar com o projeto OpenUtau a origem do dicionário ARPAbet-plus
+      e a licença dos modelos G2P (seções 4.2 e 4.3). Até lá, seguem sob o MIT do
+      repositório, com o aviso da CMU por precaução.
+   6. [JURÍDICO] Não usar voicebanks de terceiros (ex.: Kasane Teto) em materiais da
+      loja ou de divulgação sem autorização (seção 11).
+   7. [PENDENTE] Conferir as licenças das ações do GitHub Actions (seção 6.10).
+   8. [JURÍDICO] Opcional: proteção autoral do código feito com auxílio de IA (seção 2);
+      interoperabilidade com formatos de terceiros (seção 9); patentes (seção 8).
+
+================================================================================
+ 15. TEXTOS COMPLETOS DAS LICENÇAS
+================================================================================
+
+--------------------------------------------------------------------------------
+ 15.1 MIT License - OpenUtau (https://github.com/stakira/OpenUtau/blob/master/LICENSE.txt)
+--------------------------------------------------------------------------------
+
+The MIT License (MIT)
+
+Copyright (c) 2014 StAkira
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+--------------------------------------------------------------------------------
+ 15.2 CMUdict - Carnegie Mellon University (cabeçalho do arquivo cmudict 0.07; https://github.com/cmusphinx/cmudict)
+--------------------------------------------------------------------------------
+
+Copyright (C) 1993-2015 Carnegie Mellon University. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+1. Redistributions of source code must retain the above copyright
+   notice, this list of conditions and the following disclaimer.
+   The contents of this file are deemed to be source code.
+
+2. Redistributions in binary form must reproduce the above copyright
+   notice, this list of conditions and the following disclaimer in
+   the documentation and/or other materials provided with the
+   distribution.
+
+This work was supported in part by funding from the Defense Advanced
+Research Projects Agency, the Office of Naval Research and the National
+Science Foundation of the United States of America, and by member
+companies of the Carnegie Mellon Sphinx Speech Consortium. We acknowledge
+the contributions of many volunteers to the expansion and improvement of
+this dictionary.
+
+THIS SOFTWARE IS PROVIDED BY CARNEGIE MELLON UNIVERSITY ``AS IS'' AND
+ANY EXPRESSED OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
+THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL CARNEGIE MELLON UNIVERSITY
+NOR ITS EMPLOYEES BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+
+--------------------------------------------------------------------------------
+ 15.3 BSD 3-Clause - ThreeTen Backport, código em kotlin-stdlib (https://github.com/JetBrains/kotlin/blob/v2.1.21/license/third_party/threetenbp_license.txt)
+--------------------------------------------------------------------------------
+
+Copyright (c) 2007-present, Stephen Colebourne & Michael Nascimento Santos.
+
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice,
+  this list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+* Neither the name of JSR-310 nor the names of its contributors
+  may be used to endorse or promote products derived from this software
+  without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR
+CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+--------------------------------------------------------------------------------
+ 15.4 Boost Software License 1.0 - código em kotlin-stdlib (https://www.boost.org/LICENSE_1_0.txt)
+--------------------------------------------------------------------------------
+
+Boost Software License - Version 1.0 - August 17th, 2003
+
+Permission is hereby granted, free of charge, to any person or organization
+obtaining a copy of the software and accompanying documentation covered by
+this license (the "Software") to use, reproduce, display, distribute,
+execute, and transmit the Software, and to prepare derivative works of the
+Software, and to permit third-parties to whom the Software is furnished to
+do so, all subject to the following:
+
+The copyright notices in the Software and this entire statement, including
+the above license grant, this restriction and the following disclaimer,
+must be included in all copies of the Software, in whole or in part, and
+all derivative works of the Software, unless such copies or derivative
+works are solely in the form of machine-executable object code generated by
+a source language processor.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, TITLE AND NON-INFRINGEMENT. IN NO EVENT
+SHALL THE COPYRIGHT HOLDERS OR ANYONE DISTRIBUTING THE SOFTWARE BE LIABLE
+FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE,
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+--------------------------------------------------------------------------------
+ 15.5 BSD 3-Clause - R8/D8 (arquivo LICENSE dentro de r8lib.jar 8.11.18; https://r8.googlesource.com/r8)
+--------------------------------------------------------------------------------
+
+Copyright (c) 2016, the R8 project authors.
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+* Neither the name of Google Inc. nor the names of its
+  contributors may be used to endorse or promote products derived from
+  this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+--------------------------------------------------------------------------------
+ 15.6 Apache License 2.0 - kotlin-stdlib, annotations, SnakeYAML e ferramentas de build (https://www.apache.org/licenses/LICENSE-2.0.txt)
+--------------------------------------------------------------------------------
+
+
+                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+   1. Definitions.
+
+      "License" shall mean the terms and conditions for use, reproduction,
+      and distribution as defined by Sections 1 through 9 of this document.
+
+      "Licensor" shall mean the copyright owner or entity authorized by
+      the copyright owner that is granting the License.
+
+      "Legal Entity" shall mean the union of the acting entity and all
+      other entities that control, are controlled by, or are under common
+      control with that entity. For the purposes of this definition,
+      "control" means (i) the power, direct or indirect, to cause the
+      direction or management of such entity, whether by contract or
+      otherwise, or (ii) ownership of fifty percent (50%) or more of the
+      outstanding shares, or (iii) beneficial ownership of such entity.
+
+      "You" (or "Your") shall mean an individual or Legal Entity
+      exercising permissions granted by this License.
+
+      "Source" form shall mean the preferred form for making modifications,
+      including but not limited to software source code, documentation
+      source, and configuration files.
+
+      "Object" form shall mean any form resulting from mechanical
+      transformation or translation of a Source form, including but
+      not limited to compiled object code, generated documentation,
+      and conversions to other media types.
+
+      "Work" shall mean the work of authorship, whether in Source or
+      Object form, made available under the License, as indicated by a
+      copyright notice that is included in or attached to the work
+      (an example is provided in the Appendix below).
+
+      "Derivative Works" shall mean any work, whether in Source or Object
+      form, that is based on (or derived from) the Work and for which the
+      editorial revisions, annotations, elaborations, or other modifications
+      represent, as a whole, an original work of authorship. For the purposes
+      of this License, Derivative Works shall not include works that remain
+      separable from, or merely link (or bind by name) to the interfaces of,
+      the Work and Derivative Works thereof.
+
+      "Contribution" shall mean any work of authorship, including
+      the original version of the Work and any modifications or additions
+      to that Work or Derivative Works thereof, that is intentionally
+      submitted to Licensor for inclusion in the Work by the copyright owner
+      or by an individual or Legal Entity authorized to submit on behalf of
+      the copyright owner. For the purposes of this definition, "submitted"
+      means any form of electronic, verbal, or written communication sent
+      to the Licensor or its representatives, including but not limited to
+      communication on electronic mailing lists, source code control systems,
+      and issue tracking systems that are managed by, or on behalf of, the
+      Licensor for the purpose of discussing and improving the Work, but
+      excluding communication that is conspicuously marked or otherwise
+      designated in writing by the copyright owner as "Not a Contribution."
+
+      "Contributor" shall mean Licensor and any individual or Legal Entity
+      on behalf of whom a Contribution has been received by Licensor and
+      subsequently incorporated within the Work.
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+   4. Redistribution. You may reproduce and distribute copies of the
+      Work or Derivative Works thereof in any medium, with or without
+      modifications, and in Source or Object form, provided that You
+      meet the following conditions:
+
+      (a) You must give any other recipients of the Work or
+          Derivative Works a copy of this License; and
+
+      (b) You must cause any modified files to carry prominent notices
+          stating that You changed the files; and
+
+      (c) You must retain, in the Source form of any Derivative Works
+          that You distribute, all copyright, patent, trademark, and
+          attribution notices from the Source form of the Work,
+          excluding those notices that do not pertain to any part of
+          the Derivative Works; and
+
+      (d) If the Work includes a "NOTICE" text file as part of its
+          distribution, then any Derivative Works that You distribute must
+          include a readable copy of the attribution notices contained
+          within such NOTICE file, excluding those notices that do not
+          pertain to any part of the Derivative Works, in at least one
+          of the following places: within a NOTICE text file distributed
+          as part of the Derivative Works; within the Source form or
+          documentation, if provided along with the Derivative Works; or,
+          within a display generated by the Derivative Works, if and
+          wherever such third-party notices normally appear. The contents
+          of the NOTICE file are for informational purposes only and
+          do not modify the License. You may add Your own attribution
+          notices within Derivative Works that You distribute, alongside
+          or as an addendum to the NOTICE text from the Work, provided
+          that such additional attribution notices cannot be construed
+          as modifying the License.
+
+      You may add Your own copyright statement to Your modifications and
+      may provide additional or different license terms and conditions
+      for use, reproduction, or distribution of Your modifications, or
+      for any such Derivative Works as a whole, provided Your use,
+      reproduction, and distribution of the Work otherwise complies with
+      the conditions stated in this License.
+
+   5. Submission of Contributions. Unless You explicitly state otherwise,
+      any Contribution intentionally submitted for inclusion in the Work
+      by You to the Licensor shall be under the terms and conditions of
+      this License, without any additional terms or conditions.
+      Notwithstanding the above, nothing herein shall supersede or modify
+      the terms of any separate license agreement you may have executed
+      with Licensor regarding such Contributions.
+
+   6. Trademarks. This License does not grant permission to use the trade
+      names, trademarks, service marks, or product names of the Licensor,
+      except as required for reasonable and customary use in describing the
+      origin of the Work and reproducing the content of the NOTICE file.
+
+   7. Disclaimer of Warranty. Unless required by applicable law or
+      agreed to in writing, Licensor provides the Work (and each
+      Contributor provides its Contributions) on an "AS IS" BASIS,
+      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+      implied, including, without limitation, any warranties or conditions
+      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+      PARTICULAR PURPOSE. You are solely responsible for determining the
+      appropriateness of using or redistributing the Work and assume any
+      risks associated with Your exercise of permissions under this License.
+
+   8. Limitation of Liability. In no event and under no legal theory,
+      whether in tort (including negligence), contract, or otherwise,
+      unless required by applicable law (such as deliberate and grossly
+      negligent acts) or agreed to in writing, shall any Contributor be
+      liable to You for damages, including any direct, indirect, special,
+      incidental, or consequential damages of any character arising as a
+      result of this License or out of the use or inability to use the
+      Work (including but not limited to damages for loss of goodwill,
+      work stoppage, computer failure or malfunction, or any and all
+      other commercial damages or losses), even if such Contributor
+      has been advised of the possibility of such damages.
+
+   9. Accepting Warranty or Additional Liability. While redistributing
+      the Work or Derivative Works thereof, You may choose to offer,
+      and charge a fee for, acceptance of support, warranty, indemnity,
+      or other liability obligations and/or rights consistent with this
+      License. However, in accepting such obligations, You may act only
+      on Your own behalf and on Your sole responsibility, not on behalf
+      of any other Contributor, and only if You agree to indemnify,
+      defend, and hold each Contributor harmless for any liability
+      incurred by, or claims asserted against, such Contributor by reason
+      of your accepting any such warranty or additional liability.
+
+   END OF TERMS AND CONDITIONS
+
+   APPENDIX: How to apply the Apache License to your work.
+
+      To apply the Apache License to your work, attach the following
+      boilerplate notice, with the fields enclosed by brackets "[]"
+      replaced with your own identifying information. (Don't include
+      the brackets!)  The text should be enclosed in the appropriate
+      comment syntax for the file format. We also recommend that a
+      file or class name and description of purpose be included on the
+      same "printed page" as the copyright notice for easier
+      identification within third-party archives.
+
+   Copyright [yyyy] [name of copyright owner]
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+
+================================================================================
+ FIM DE LICENCAS_E_CREDITOS.txt
+================================================================================

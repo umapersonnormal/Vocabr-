@@ -14,7 +14,7 @@ import java.util.zip.ZipFile
  */
 object AabVerifier {
     private val schema: Schema by lazy {
-        val dir = kotlin.io.path.createTempDirectory("vocab-proto").toFile()
+        val dir = kotlin.io.path.createTempDirectory("vokanta-proto").toFile()
         for (p in listOf("frameworks/base/tools/aapt2/Resources.proto", "frameworks/base/tools/aapt2/Configuration.proto", "bundletool/config.proto")) {
             val f = File(dir, p); f.parentFile.mkdirs()
             AabVerifier::class.java.getResourceAsStream("/proto/$p")!!.use { i -> f.outputStream().use { i.copyTo(it) } }

@@ -126,13 +126,13 @@ object ApkPackager {
         override fun close() = out.close()
     }
 
-    fun ensureKeystore(ks: File, password: String, alias: String = "vocab", cn: String = "Vocab") {
+    fun ensureKeystore(ks: File, password: String, alias: String = "vokanta", cn: String = "Vokanta") {
         if (ks.isFile) return
         ks.parentFile.mkdirs()
-        val pb = ProcessBuilder("keytool", "-genkeypair", "-keystore", ks.path, "-storetype", "PKCS12", "-storepass:env", "VOCAB_KS_PW",
-            "-keypass:env", "VOCAB_KS_PW", "-alias", alias, "-keyalg", "RSA", "-keysize", "4096", "-validity", "10000",
-            "-dname", "CN=$cn, O=Vocab, C=BR").inheritIO()
-        pb.environment()["VOCAB_KS_PW"] = password
+        val pb = ProcessBuilder("keytool", "-genkeypair", "-keystore", ks.path, "-storetype", "PKCS12", "-storepass:env", "VOKANTA_KS_PW",
+            "-keypass:env", "VOKANTA_KS_PW", "-alias", alias, "-keyalg", "RSA", "-keysize", "4096", "-validity", "10000",
+            "-dname", "CN=$cn, O=Vokanta, C=BR").inheritIO()
+        pb.environment()["VOKANTA_KS_PW"] = password
         val p = pb.start()
         if (p.waitFor() != 0) throw RuntimeException("keytool falhou")
     }
@@ -140,9 +140,9 @@ object ApkPackager {
     fun sign(unsigned: File, signed: File, ks: File, password: String, minSdk: Int) {
         val store = KeyStore.getInstance("PKCS12")
         ks.inputStream().use { store.load(it, password.toCharArray()) }
-        val key = store.getKey("vocab", password.toCharArray()) as PrivateKey
-        val cert = store.getCertificate("vocab") as X509Certificate
-        val cfg = ApkSigner.SignerConfig.Builder("vocab", key, listOf(cert)).build()
+        val key = store.getKey("vokanta", password.toCharArray()) as PrivateKey
+        val cert = store.getCertificate("vokanta") as X509Certificate
+        val cfg = ApkSigner.SignerConfig.Builder("vokanta", key, listOf(cert)).build()
         signed.delete()
         ApkSigner.Builder(listOf(cfg)).setInputApk(unsigned).setOutputApk(signed).setMinSdkVersion(minSdk)
             .setV1SigningEnabled(false).setV2SigningEnabled(true).build().sign()

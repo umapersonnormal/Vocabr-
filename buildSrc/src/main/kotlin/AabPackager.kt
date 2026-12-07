@@ -35,13 +35,13 @@ object AabPackager {
     fun sign(aab: File, ks: File, password: String, alias: String) {
         fun run(vararg cmd: String): String {
             val pb = ProcessBuilder(*cmd).redirectErrorStream(true)
-            pb.environment()["VOCAB_KS_PW"] = password
+            pb.environment()["VOKANTA_KS_PW"] = password
             val p = pb.start()
             val text = p.inputStream.bufferedReader().readText()
             if (p.waitFor() != 0) throw RuntimeException("${cmd[0]} falhou:\n$text")
             return text
         }
-        run("jarsigner", "-keystore", ks.path, "-storetype", "PKCS12", "-storepass:env", "VOCAB_KS_PW",
+        run("jarsigner", "-keystore", ks.path, "-storetype", "PKCS12", "-storepass:env", "VOKANTA_KS_PW",
             "-sigalg", "SHA256withRSA", "-digestalg", "SHA-256", aab.path, alias)
         val v = run("jarsigner", "-verify", aab.path)
         if (!v.contains("jar verified")) throw RuntimeException("verificação do AAB falhou:\n$v")

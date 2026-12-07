@@ -1,7 +1,7 @@
 # Builds the Google Play App Bundle, checks it with Google's bundletool and starts the app on an Android 16 emulator.
 # Optional repository secrets (Settings > Secrets and variables > Actions) to sign with your Play upload key:
-#   VOCAB_UPLOAD_KEYSTORE_B64  base64 of the upload keystore (.p12)
-#   VOCAB_UPLOAD_PASSWORD      its password
+#   VOKANTA_UPLOAD_KEYSTORE_B64  base64 of the upload keystore (.p12)
+#   VOKANTA_UPLOAD_PASSWORD      its password
 # Without them the bundle is signed with a throwaway key (fine for checking, not for uploading to Play).
 name: App Bundle
 
@@ -30,7 +30,13 @@ jobs:
         with:
           gradle-version: '8.14.3'
 
-      - name: Fetch build tools (android.jar API 36, D8)
+      # Uses the runner's official Android SDK. Its use is governed by the Android SDK License Agreement
+      # (https://developer.android.com/studio/terms); this workflow does not accept any license on your behalf.
+      - name: Official Android SDK platform 36
+        run: |
+          test -f "$ANDROID_HOME/platforms/android-36/android.jar" || "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36"
+
+      - name: Fetch build tools (android.jar API 36 from the official SDK, D8)
         run: tools/fetch-build-tools.sh
 
       - name: Engine tests
@@ -38,15 +44,15 @@ jobs:
 
       - name: Build, sign and check the App Bundle
         env:
-          VOCAB_UPLOAD_KEYSTORE_B64: ${{ secrets.VOCAB_UPLOAD_KEYSTORE_B64 }}
-          VOCAB_UPLOAD_PASSWORD: ${{ secrets.VOCAB_UPLOAD_PASSWORD }}
+          VOKANTA_UPLOAD_KEYSTORE_B64: ${{ secrets.VOKANTA_UPLOAD_KEYSTORE_B64 }}
+          VOKANTA_UPLOAD_PASSWORD: ${{ secrets.VOKANTA_UPLOAD_PASSWORD }}
         run: |
           ARGS=""
-          if [ -n "$VOCAB_UPLOAD_KEYSTORE_B64" ]; then
-            echo "$VOCAB_UPLOAD_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/upload.p12"
-            ARGS="-Pvocab.uploadKeystore=$RUNNER_TEMP/upload.p12"
+          if [ -n "$VOKANTA_UPLOAD_KEYSTORE_B64" ]; then
+            echo "$VOKANTA_UPLOAD_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/upload.p12"
+            ARGS="-Pvokanta.uploadKeystore=$RUNNER_TEMP/upload.p12"
           else
-            unset VOCAB_UPLOAD_PASSWORD
+            unset VOKANTA_UPLOAD_PASSWORD
           fi
           LC_ALL=C.UTF-8 gradle :app:verifyAab $ARGS
 
@@ -80,16 +86,16 @@ jobs:
           script: |
             adb install -r universal.apk
             adb logcat -c
-            adb shell am start -W -n com.vocab.app/.MainActivity
+            adb shell am start -W -n com.vokanta.app/.MainActivity
             sleep 15
-            adb shell pidof com.vocab.app
+            adb shell pidof com.vokanta.app
             adb exec-out screencap -p > emulator-home.png
-            ! adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime: .*com.vocab"
+            ! adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime: .*com.vokanta"
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: vocab-bundle
+          name: vokanta-bundle
           path: |
             app/build/outputs/bundle/*.aab
             universal.apk

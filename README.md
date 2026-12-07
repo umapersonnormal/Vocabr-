@@ -1,7 +1,7 @@
-# Vocab — sintetizador vocal UTAU para Android
+# Vokanta — sintetizador vocal UTAU para Android
 
-Vocab é um sintetizador vocal concatenativo compatível com voicebanks UTAU (CV / VCV / CVVC / ARPAsing),
-inspirado no [OpenUtau](https://github.com/openutau/OpenUtau), com interface própria pensada para toque.
+Vokanta é um sintetizador vocal concatenativo compatível com voicebanks UTAU (CV / VCV / CVVC / ARPAsing),
+inspirado no [OpenUtau](https://github.com/stakira/OpenUtau), com interface própria pensada para toque.
 O aplicativo usa os samples reais do voicebank: lê o `oto.ini`, escolhe os aliases com phonemizers portados
 do OpenUtau, muda o pitch/duração de cada sample (resampler PSOLA) e une os trechos com crossfade (wavtool).
 
@@ -14,12 +14,19 @@ do OpenUtau, muda o pitch/duração de cada sample (resampler PSOLA) e une os tr
 | `core/.../phonemizer` | **Phonemizer**: API, `PhonemizerRunner`, JA CV, JA VCV, JA CVVC, EN Arpasing (CMUdict), EN ARPA+ (`SyllableBasedPhonemizer` + `ArpasingPlusPhonemizer`), Default, G2P (dicionário compacto + rede neural RNN-T do OpenUtau avaliada em Kotlin), detector do sistema fonético |
 | `core/.../audio` | **Resampler / AudioEngine**: `WavIO` (8/16/24/32-bit, float; escrita 16/24-bit), `Resample` (44.1↔48 kHz), `.frq` UTAU, YIN, `SampleBank` (cache LRU sob demanda), `PsolaResampler` |
 | `core/.../render` | **Renderer / Wavtool**: `RenderPlanner` (timing de fonemas), `RenderEngine` (curva de pitch, itens do resampler, caches por item e por frase, mix), `Wavtool` |
-| `core/.../project` | **ProjectManager**: modelo com várias faixas (`Track`: voz, phonemizer, notas, curvas, volume, mudo/solo), formato `.vocab` v2 (JSON, abre também v1), importação UST (pitch Mode1/Mode2), USTX (pontos de pitch e curva PITD), VSQX (VOCALOID3/4: notas, andamento, PIT/PBS → curva de pitch) e MIDI; faixas de áudio WAV |
+| `core/.../project` | **ProjectManager**: modelo com várias faixas (`Track`: voz, phonemizer, notas, curvas, volume, mudo/solo), formato `.vokanta` v2 (JSON, abre também v1), importação UST (pitch Mode1/Mode2), USTX (pontos de pitch e curva PITD), VSQX (VOCALOID3/4: notas, andamento, PIT/PBS → curva de pitch) e MIDI; faixas de áudio WAV |
 | `app/` (Android, Kotlin, framework puro) | **UserInterface / PianoRoll**: tela inicial, biblioteca de vozes, editor (painel de faixas com voz/phonemizer/mudo/solo/volume por faixa, piano roll por toque, faixa de curvas, painel de propriedades, editor de fonemas), reprodução (AudioTrack), configurações |
 | `buildSrc/` | empacotamento do APK sem Android Gradle Plugin (manifesto binário, resources.arsc, assinatura apksig v2) |
 | `testing/androidx-test-monitor` | build local (só para testes) do androidx.test:monitor exigido pelo Robolectric |
 
-## Componentes reutilizados do OpenUtau (MIT, Copyright (c) 2014 StAkira e colaboradores)
+## Licenças e créditos
+
+A origem e a licença de cada componente (código portado, dados, bibliotecas, ferramentas), os avisos de copyright
+exigidos e as pendências estão em [`LICENCAS_E_CREDITOS.txt`](LICENCAS_E_CREDITOS.txt); os textos completos das licenças
+ficam em [`LICENSES/`](LICENSES/). O mesmo arquivo vai dentro do app (Configurações > Licenças e créditos).
+O código original do Vokanta ainda não tem licença definida (todos os direitos reservados).
+
+## Componentes reutilizados do OpenUtau (licença MIT, "Copyright (c) 2014 StAkira")
 
 Portados para Kotlin a partir do código-fonte (não apenas da documentação):
 
@@ -67,7 +74,7 @@ a taxa de amostragem em fluxo, sem copiar a música. `LargeProjectTest` (8 faixa
 ## Idiomas da interface
 
 Português (Brasil), English, 日本語, 简体中文, 한국어, Español, 繁體中文, Русский, Français, Deutsch, Bahasa Indonesia, Italiano, Polski e ไทย.
-Traduções em `app/src/main/resources/com/vocab/app/i18n/<código>.txt`; `I18nTest` verifica chaves, marcadores `%d` e que o texto está traduzido,
+Traduções em `app/src/main/resources/com/vokanta/app/i18n/<código>.txt`; `I18nTest` verifica chaves, marcadores `%d` e que o texto está traduzido,
 e `MobileUiTest.everyLanguageRenders` abre as telas em cada idioma (capturas em `app/build/screenshots/lang-*`).
 
 ## Build
@@ -78,10 +85,10 @@ Pré-requisitos: JDK 21, Gradle 8.14, `git`, `curl`.
 tools/fetch-build-tools.sh          # android.jar (API 34) e r8lib.jar (D8 oficial do Google)
 LC_ALL=C.UTF-8 gradle :core:test    # testes do motor
 LC_ALL=C.UTF-8 gradle :app:assembleApk
-# APK: app/build/outputs/apk/vocab-0.1.0.apk
+# APK: app/build/outputs/apk/vokanta-0.1.0.apk
 tools/fetch-test-deps.sh && LC_ALL=C.UTF-8 gradle :app:test   # testes de UI com Robolectric (Android 16 / SDK 36)
 LC_ALL=C.UTF-8 gradle :app:verifyAab   # App Bundle para o Google Play + verificação
-# AAB: app/build/outputs/bundle/vocab-<versão>.aab
+# AAB: app/build/outputs/bundle/vokanta-<versão>.aab
 ```
 
 ### Google Play (App Bundle, API 36)
@@ -96,19 +103,19 @@ upload** via `jarsigner`. `:app:verifyAab` decodifica o bundle com os esquemas o
 O workflow `.github/workflows/android-bundle.yml` também roda o `bundletool validate`/`build-apks` do Google e abre o app
 num emulador Android 16.
 
-Chave de upload: `-Pvocab.uploadKeystore=arquivo.p12` + `-Pvocab.uploadKeystorePassword=...` (ou `VOCAB_UPLOAD_PASSWORD`).
-Sem isso, `~/.vocab/vocab-upload.p12` é criada no primeiro uso, com a senha em `~/.vocab/vocab-upload.password`.
+Chave de upload: `-Pvokanta.uploadKeystore=arquivo.p12` + `-Pvokanta.uploadKeystorePassword=...` (ou `VOKANTA_UPLOAD_PASSWORD`).
+Sem isso, `~/.vokanta/vokanta-upload.p12` é criada no primeiro uso, com a senha em `~/.vokanta/vokanta-upload.password`.
 Guarde arquivo e senha: toda atualização enviada ao Play precisa da mesma chave de upload (se ela se perder, o Play
 permite pedir a troca da chave de upload; a chave de assinatura do app fica com o Google, via Play App Signing).
 
 Por que sem Android Gradle Plugin: no ambiente de desenvolvimento o host de download do Android SDK/Google Maven
 estava bloqueado. O APK é montado por `buildSrc/ApkPackager.kt`: Kotlin compilado contra `android.jar`, D8 oficial,
 `AndroidManifest.xml` binário e `resources.arsc` gerados por código próprio, alinhamento de entradas *stored* e
-assinatura APK v2 com `apksig` (Maven Central). A chave de assinatura é criada em `~/.vocab/vocab-signing.p12`
-(ou `-Pvocab.keystore=... -Pvocab.keystorePassword=...`).
+assinatura APK v2 com `apksig` (Maven Central). A chave de assinatura é criada em `~/.vokanta/vokanta-signing.p12`
+(ou `-Pvokanta.keystore=... -Pvokanta.keystorePassword=...`).
 
 Teste ponta a ponta com um voicebank real (não incluído no repositório):
-`VOCAB_REAL_VOICEBANK_ZIP=/caminho/banco.zip LC_ALL=C.UTF-8 gradle :core:test` — importa o ZIP, detecta o sistema
+`VOKANTA_REAL_VOICEBANK_ZIP=/caminho/banco.zip LC_ALL=C.UTF-8 gradle :core:test` — importa o ZIP, detecta o sistema
 fonético, canta uma melodia, confere o pitch de cada nota e grava `core/build/real-voicebank-e2e.wav`.
 
 ## Limitações conhecidas (versão 0.1.0)
