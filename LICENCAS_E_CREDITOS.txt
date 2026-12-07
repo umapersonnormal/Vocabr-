@@ -3,7 +3,7 @@
 ================================================================================
 
 Projeto:  Vokanta - sintetizador vocal compatível com voicebanks UTAU, para Android
-Versão:   0.9.0 (o app se chamava "Vocab" até a versão 0.8.1)
+Versão:   0.9.1 (o app se chamava "Vocab" até a versão 0.8.1)
 Auditoria de licenças: 07/12/2026 (revise este arquivo a cada nova dependência)
 Arquivo:  LICENCAS_E_CREDITOS.txt, na pasta principal do projeto. Uma cópia idêntica
           vai dentro do aplicativo (Configurações > Licenças e créditos).
@@ -413,8 +413,9 @@ Este arquivo é um registro técnico de origem e licenças. Ele não é parecer 
  12. ÍCONES, ARTE E TRADUÇÕES
 ================================================================================
 
-  - Ícone do app (app/src/main/res/ic_launcher.png): arte original, desenhada por
-    código (formas geométricas) durante o desenvolvimento do Vokanta.
+  - Ícone do app (ícone adaptativo: app/src/main/res/ic_launcher_foreground.png e
+    ic_launcher_background.png) e ícone da loja (docs/loja/icone-play-512.png): arte
+    original, desenhada por código (formas geométricas) durante o desenvolvimento.
   - Ícones da interface (app/.../ui/Icons.kt): desenhos vetoriais originais em código.
     Não usam Material Icons nem outro pacote de ícones.
   - Cores e tema: originais.

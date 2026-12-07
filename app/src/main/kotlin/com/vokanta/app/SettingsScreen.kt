@@ -55,14 +55,14 @@ class SettingsScreen(val act: MainActivity) {
     }
 
     companion object {
-        const val ABOUT = "Vokanta 0.9.0 — sintetizador vocal compatível com voicebanks UTAU, para Android.\n\n" +
+        const val ABOUT = "Vokanta 0.9.1 — sintetizador vocal compatível com voicebanks UTAU, para Android.\n\n" +
             "Contém código portado e dados do OpenUtau (https://github.com/stakira/OpenUtau), licença MIT, " +
             "Copyright (c) 2014 StAkira; dicionário CMUdict, Copyright (C) 1993-2015 Carnegie Mellon University (licença BSD); " +
             "bibliotecas Kotlin (JetBrains) e SnakeYAML, licença Apache 2.0. Os textos completos das licenças estão em \"Licenças e créditos\".\n\n" +
             "O Vokanta é um projeto independente: não é afiliado, patrocinado nem endossado pelos autores do UTAU ou do OpenUtau, " +
             "pela Yamaha (VOCALOID) nem por autores de voicebanks. Nenhum voicebank acompanha o app. " +
             "Os voicebanks pertencem aos seus autores: use cada um apenas como os termos do autor permitem."
-        const val ABOUT_EN = "Vokanta 0.9.0 — vocal synthesizer compatible with UTAU voicebanks, for Android.\n\n" +
+        const val ABOUT_EN = "Vokanta 0.9.1 — vocal synthesizer compatible with UTAU voicebanks, for Android.\n\n" +
             "Contains code and data ported from OpenUtau (https://github.com/stakira/OpenUtau), MIT License, " +
             "Copyright (c) 2014 StAkira; the CMUdict dictionary, Copyright (C) 1993-2015 Carnegie Mellon University (BSD license); " +
             "Kotlin (JetBrains) and SnakeYAML libraries, Apache License 2.0. The full license texts are under \"Licenses and credits\".\n\n" +

@@ -13,8 +13,8 @@ plugins {
  */
 val androidJar = rootProject.file("third_party/android-36/android.jar")
 val r8Jar = rootProject.file("third_party/r8/r8lib.jar")
-val appVersionCode = 10
-val appVersionName = "0.9.0"
+val appVersionCode = 11
+val appVersionName = "0.9.1"
 val minSdk = 26
 val targetSdk = 36
 
@@ -81,12 +81,12 @@ val packageApk by tasks.registering {
     dependsOn(dex)
     val unsigned = layout.buildDirectory.file("outputs/apk/vokanta-unsigned.apk")
     val signed = layout.buildDirectory.file("outputs/apk/vokanta-$appVersionName.apk")
-    inputs.files(dex, configurations.runtimeClasspath, file("src/main/res/ic_launcher.png"))
+    inputs.files(dex, configurations.runtimeClasspath, file("src/main/res"))
     outputs.files(unsigned, signed)
     doLast {
         val input = ApkPackager.Input(
             androidJar, "com.vokanta.app", appVersionCode, appVersionName, minSdk, targetSdk,
-            layout.buildDirectory.dir("dex").get().asFile, file("src/main/res/ic_launcher.png"), "Vokanta",
+            layout.buildDirectory.dir("dex").get().asFile, file("src/main/res"), "Vokanta",
             listOf(appJar.get().archiveFile.get().asFile) + configurations.runtimeClasspath.get().files.filter { it.name.endsWith(".jar") },
             "com.vokanta.app.MainActivity",
         )
@@ -108,12 +108,12 @@ val bundleAab by tasks.registering {
     group = "android"
     dependsOn(dex)
     val aab = layout.buildDirectory.file("outputs/bundle/vokanta-$appVersionName.aab")
-    inputs.files(dex, configurations.runtimeClasspath, file("src/main/res/ic_launcher.png"))
+    inputs.files(dex, configurations.runtimeClasspath, file("src/main/res"))
     outputs.file(aab)
     doLast {
         val input = ApkPackager.Input(
             androidJar, "com.vokanta.app", appVersionCode, appVersionName, minSdk, targetSdk,
-            layout.buildDirectory.dir("dex").get().asFile, file("src/main/res/ic_launcher.png"), "Vokanta",
+            layout.buildDirectory.dir("dex").get().asFile, file("src/main/res"), "Vokanta",
             listOf(appJar.get().archiveFile.get().asFile) + configurations.runtimeClasspath.get().files.filter { it.name.endsWith(".jar") },
             "com.vokanta.app.MainActivity",
         )
@@ -142,12 +142,12 @@ val verifyAab by tasks.registering {
     doLast {
         val input = ApkPackager.Input(
             androidJar, "com.vokanta.app", appVersionCode, appVersionName, minSdk, targetSdk,
-            layout.buildDirectory.dir("dex").get().asFile, file("src/main/res/ic_launcher.png"), "Vokanta", emptyList(), "com.vokanta.app.MainActivity",
+            layout.buildDirectory.dir("dex").get().asFile, file("src/main/res"), "Vokanta", emptyList(), "com.vokanta.app.MainActivity",
         )
         val res = ApkPackager.resources(input)
         val (_, ids) = ArscWriter.write(input.packageName, res)
         AabVerifier.verify(layout.buildDirectory.file("outputs/bundle/vokanta-$appVersionName.aab").get().asFile,
-            ApkPackager.manifest(input, ids), ApkPackager.attrIds(input), res, ids,
+            ApkPackager.manifest(input, ids), mapOf("res/drawable/ic_launcher.xml" to ApkPackager.adaptiveIcon(ids)), ApkPackager.attrIds(input), res, ids,
             layout.buildDirectory.file("outputs/apk/vokanta-$appVersionName.apk").get().asFile)
     }
 }

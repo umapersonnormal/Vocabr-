@@ -46,7 +46,7 @@ object AabVerifier {
     private fun Any?.l() = (this as? List<Any?>) ?: emptyList()
     private fun Any?.int() = (this as? Number)?.toInt() ?: 0
 
-    fun verify(aab: File, expectedManifest: AxmlElement, attrIds: (String) -> Int, res: List<ArscWriter.Res>, resIds: Map<String, Int>, apk: File) {
+    fun verify(aab: File, expectedManifest: AxmlElement, expectedXml: Map<String, AxmlElement>, attrIds: (String) -> Int, res: List<ArscWriter.Res>, resIds: Map<String, Int>, apk: File) {
         ZipFile(aab).use { z ->
             val names = z.entries().toList().filter { !it.isDirectory }.map { it.name }
             fun bytes(n: String) = z.getInputStream(z.getEntry(n) ?: error("falta $n no AAB")).readBytes()
@@ -91,6 +91,12 @@ object AabVerifier {
                 e.children.forEachIndexed { i, c -> compare(c, kids[i], "$path/${e.name}") }
             }
             compare(expectedManifest, rootEl, "")
+            // XML resources (adaptive icon), also protobuf XML in a bundle
+            for ((path, tree) in expectedXml) {
+                val el = decode("aapt.pb.XmlNode", bytes("base/$path"))["element"].m()
+                check(el["namespace_declaration"].l().any { it.m()["uri"] == AndroidBinaryXml.ANDROID_NS }) { "$path: namespace android ausente" }
+                compare(tree, el, path)
+            }
             // resources
             val table = decode("aapt.pb.ResourceTable", bytes("base/resources.pb"))
             val pkgs = table["package"].l().map { it.m() }
@@ -108,7 +114,8 @@ object AabVerifier {
                 val (id, item) = found["${r.type}/${r.name}"]!!
                 check(id == resIds["${r.type}/${r.name}"]) { "id de ${r.type}/${r.name}" }
                 if (r.value.startsWith("res/")) {
-                    check(item["file"].m()["path"] == r.value && item["file"].m()["type"].toString() == "PNG") { "arquivo de ${r.name}: $item" }
+                    val type = if (r.value.endsWith(".xml")) "PROTO_XML" else "PNG"
+                    check(item["file"].m()["path"] == r.value && item["file"].m()["type"].toString() == type) { "arquivo de ${r.name}: $item" }
                     check("base/${r.value}" in names) { "falta base/${r.value}" }
                 } else check(item["str"].m()["value"] == r.value) { "string ${r.name}" }
             }

@@ -25,7 +25,7 @@ object AabPackager {
             put("BundleConfig.pb", bundleConfig())
             put("base/manifest/AndroidManifest.xml", ProtoXml.encode(manifest, attr))
             put("base/resources.pb", resourceTable(input.packageName, res, resIds))
-            put("base/res/drawable/ic_launcher.png", input.iconPng.readBytes())
+            for ((path, data) in ApkPackager.resFiles(input, resIds, attr, proto = true)) put("base/$path", data)
             input.dexDir.listFiles { f -> f.name.endsWith(".dex") }!!.sortedBy { it.name }.forEach { put("base/dex/" + it.name, it.readBytes()) }
             ApkPackager.javaResources(input) { name, data -> put("base/root/$name", data) }
         }
@@ -74,7 +74,7 @@ object AabPackager {
                                 message(1) { }
                                 message(2) {
                                     message(4) {
-                                        if (e.value.startsWith("res/")) message(5) { string(1, e.value); int(2, 1) } // FileReference PNG
+                                        if (e.value.startsWith("res/")) message(5) { string(1, e.value); int(2, if (e.value.endsWith(".xml")) 3 else 1) } // FileReference PROTO_XML / PNG
                                         else message(2) { string(1, e.value) } // String
                                     }
                                 }

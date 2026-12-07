@@ -20,7 +20,8 @@ object ApkPackager {
         val minSdk: Int,
         val targetSdk: Int,
         val dexDir: File,
-        val iconPng: File,
+        /** Folder with ic_launcher_foreground.png and ic_launcher_background.png (adaptive icon layers, 108 dp = 432 px). */
+        val resDir: File,
         val appLabel: String,
         val javaResourceJars: List<File>,
         val mainActivity: String,
@@ -36,8 +37,28 @@ object ApkPackager {
 
     /** The app's resources (shared by the APK resources.arsc and the App Bundle resources.pb). */
     fun resources(input: Input) = listOf(
-        ArscWriter.Res("drawable", "ic_launcher", "res/drawable/ic_launcher.png"),
+        ArscWriter.Res("drawable", "ic_launcher", "res/drawable/ic_launcher.xml"),
+        ArscWriter.Res("drawable", "ic_launcher_background", "res/drawable/ic_launcher_background.png"),
+        ArscWriter.Res("drawable", "ic_launcher_foreground", "res/drawable/ic_launcher_foreground.png"),
         ArscWriter.Res("string", "app_name", input.appLabel),
+    )
+
+    /**
+     * Adaptive launcher icon (API 26+, the app's minSdk): full-bleed background + foreground layers, so launchers
+     * mask it to their own shape instead of shrinking a legacy icon onto a white plate. The foreground alpha is also
+     * the monochrome layer for themed icons (Android 13+).
+     */
+    fun adaptiveIcon(resIds: Map<String, Int>) = AxmlElement("adaptive-icon").apply {
+        child("background") { ref("drawable", resIds["drawable/ic_launcher_background"]!!, "@drawable/ic_launcher_background") }
+        child("foreground") { ref("drawable", resIds["drawable/ic_launcher_foreground"]!!, "@drawable/ic_launcher_foreground") }
+        child("monochrome") { ref("drawable", resIds["drawable/ic_launcher_foreground"]!!, "@drawable/ic_launcher_foreground") }
+    }
+
+    /** Files of the res/ folder: path -> bytes for the APK (binary XML) or the bundle (proto XML). */
+    fun resFiles(input: Input, resIds: Map<String, Int>, attr: (String) -> Int, proto: Boolean): Map<String, ByteArray> = linkedMapOf(
+        "res/drawable/ic_launcher.xml" to (if (proto) ProtoXml.encode(adaptiveIcon(resIds), attr) else AndroidBinaryXml.encode(adaptiveIcon(resIds), attr)),
+        "res/drawable/ic_launcher_background.png" to File(input.resDir, "ic_launcher_background.png").readBytes(),
+        "res/drawable/ic_launcher_foreground.png" to File(input.resDir, "ic_launcher_foreground.png").readBytes(),
     )
 
     /** The manifest (single definition, encoded as binary XML for the APK and as protobuf XML for the App Bundle). */
@@ -97,7 +118,7 @@ object ApkPackager {
             }
             deflated("AndroidManifest.xml", axml)
             stored("resources.arsc", arsc)
-            stored("res/drawable/ic_launcher.png", input.iconPng.readBytes())
+            for ((path, data) in resFiles(input, resIds, attr, proto = false)) if (path.endsWith(".png")) stored(path, data) else deflated(path, data)
             input.dexDir.listFiles { f -> f.name.endsWith(".dex") }!!.sortedBy { it.name }.forEach { deflated(it.name, it.readBytes()) }
             javaResources(input) { name, data -> deflated(name, data) }
         }
