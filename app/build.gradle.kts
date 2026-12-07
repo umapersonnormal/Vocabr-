@@ -12,8 +12,8 @@ plugins {
  */
 val androidJar = rootProject.file("third_party/android-34/android.jar")
 val r8Jar = rootProject.file("third_party/r8/r8lib.jar")
-val appVersionCode = 6
-val appVersionName = "0.6.0"
+val appVersionCode = 7
+val appVersionName = "0.7.0"
 val minSdk = 26
 val targetSdk = 34
 
@@ -44,7 +44,7 @@ dependencies {
 
 tasks.test {
     useJUnit()
-    maxHeapSize = "3g"
+    maxHeapSize = (project.findProperty("testHeap") as String?) ?: "3g"
     systemProperty("vocab.screenshots", layout.buildDirectory.dir("screenshots").get().asFile.path)
     jvmArgs("-Dfile.encoding=UTF-8")
     systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")

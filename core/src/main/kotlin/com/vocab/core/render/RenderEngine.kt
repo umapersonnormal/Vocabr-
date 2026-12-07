@@ -47,6 +47,37 @@ class RenderResult(
 )
 
 /**
+ * Mono 44.1 kHz accumulation buffer on the timeline (sample 0 = [startMs]). Phrases are added as soon as they
+ * are rendered, so a long song with many tracks needs one song-length buffer instead of one per track.
+ */
+class MixBuffer(val startMs: Double, capacity: Int) {
+    var data = FloatArray(maxOf(capacity, 1))
+        private set
+
+    /** Uses [a] (not copied) as the buffer. */
+    fun adopt(a: FloatArray) { data = a }
+
+    private fun ensure(n: Int) { if (n > data.size) data = data.copyOf(maxOf(n, data.size + data.size / 4)) }
+
+    /** Adds [a] starting at timeline [ms]; [gain] gives the linear gain at a timeline position (ms), sampled every 64 samples. */
+    fun add(ms: Double, a: FloatArray, gain: ((Double) -> Double)? = null) {
+        if (a.isEmpty()) return
+        val off = Math.round((ms - startMs) * 44.1).toInt()
+        ensure(off + a.size)
+        val d = data
+        var i = 0
+        while (i < a.size) {
+            val g = gain?.invoke(startMs + (off + i) / 44.1)?.toFloat() ?: 1f
+            val e = minOf(i + 64, a.size)
+            for (j in i until e) { val o = off + j; if (o >= 0) d[o] += a[j] * g }
+            i = e
+        }
+    }
+
+    fun sanitize() { val d = data; for (i in d.indices) if (d[i].isNaN() || d[i].isInfinite()) d[i] = 0f }
+}
+
+/**
  * The synthesis pipeline (OpenUtau ClassicRenderer equivalent):
  * plan (phonemizer + timing) -> per phrase: pitch curve, resampler items (port of ResamplerItem),
  * resampling (cached per item hash), wavtool concatenation (cached per phrase) -> mix with DYN curve and track volume.
@@ -55,8 +86,8 @@ class RenderEngine(
     val samples: SampleBank,
     var resampler: Resampler = PsolaResampler(),
     var wavtool: Wavtool = Wavtool(true),
-    itemCacheBytes: Long = 64L * 1024 * 1024,
-    phraseCacheBytes: Long = 48L * 1024 * 1024,
+    itemCacheBytes: Long = heapShare(8, 64),
+    phraseCacheBytes: Long = heapShare(10, 48),
 ) {
     private val itemCache = AudioCache(itemCacheBytes)
     private val phraseCache = AudioCache(phraseCacheBytes)
@@ -65,60 +96,51 @@ class RenderEngine(
 
     private class Item(val phone: RPhoneme, val req: () -> ResamplerRequest, val hash: Long, val skipOver: Double, val pitchLeadingMs: Double)
 
-    fun render(plan: RenderPlan, cancel: CancellationToken? = null, onlyNotes: Set<Long>? = null, progress: ((Float) -> Unit)? = null): RenderResult {
-        val axis = plan.axis
-        val phrases = if (onlyNotes == null) plan.phrases
-        else plan.phrases.map { ph -> ph.filter { it.note.id in onlyNotes } }.filter { it.isNotEmpty() }
-        val errors = plan.phonemes.filter { it.hasError && (onlyNotes == null || it.note.id in onlyNotes) }
-            .map { "${it.note.lyric}: ${it.error}" }
-        if (phrases.isEmpty()) return RenderResult(FloatArray(0), 0.0, 0, 0, errors)
-        val rendered = ArrayList<Pair<Double, FloatArray>>()
-        var fromCache = 0
-        var done = 0
-        for (phrase in phrases) {
-            cancel?.check()
-            val startMs = phrase.first().positionMs - phrase.first().preutter
-            val (audio, cached) = renderPhrase(plan, phrase, axis, cancel)
-            if (cached) fromCache++
-            rendered.add(startMs to audio)
-            done++
-            progress?.invoke(done.toFloat() / phrases.size)
-        }
-        val songStart = rendered.minOf { it.first }
-        var endSample = 0
-        for ((ms, a) in rendered) endSample = maxOf(endSample, msToSample(ms - songStart) + a.size)
-        val out = FloatArray(endSample + 1)
-        for ((ms, a) in rendered) {
-            val off = msToSample(ms - songStart)
-            for (i in a.indices) { val o = off + i; if (o >= 0 && o < out.size) out[o] += a[i] }
-        }
-        // DYN curve + track volume
-        val trackGain = MusicMath.decibelToLinear(plan.track.volume)
-        val dyn = plan.track.dyn
-        for (i in out.indices step 64) {
-            val ms = songStart + i * 1000.0 / 44100
-            val g = trackGain * (if (dyn.isEmpty) 1.0 else MusicMath.decibelToLinear(dyn.sample(axis.msPosToNonExactTickPos(ms))))
-            for (j in i until minOf(i + 64, out.size)) out[j] = (out[j] * g).toFloat()
-        }
-        for (i in out.indices) if (out[i].isNaN() || out[i].isInfinite()) out[i] = 0f
-        return RenderResult(out, songStart, phrases.size - fromCache, fromCache, errors)
-    }
-
-    private fun msToSample(ms: Double) = Math.round(ms * 44.1).toInt()
+    /** Renders one track (all its notes, or only [onlyNotes]), whatever its mute/solo state. */
+    fun render(plan: RenderPlan, cancel: CancellationToken? = null, onlyNotes: Set<Long>? = null, progress: ((Float) -> Unit)? = null): RenderResult =
+        renderMix(listOf(plan), cancel, onlyNotes, progress)
 
     /** Renders every audible track of the project (solo/mute respected) and mixes them. */
     fun renderProject(plans: List<RenderPlan>, cancel: CancellationToken? = null, progress: ((Float) -> Unit)? = null): RenderResult {
         val audible = plans.firstOrNull()?.project?.audibleTracks()?.map { it.id }?.toSet() ?: emptySet()
-        val use = plans.filter { it.track.id in audible }
-        val results = ArrayList<RenderResult>()
-        for ((i, pl) in use.withIndex()) {
-            cancel?.check()
-            results.add(render(pl, cancel) { f -> progress?.invoke((i + f) / use.size) })
-        }
-        return mix(results)
+        return renderMix(plans.filter { it.track.id in audible }, cancel, null, progress)
     }
 
+    private fun renderMix(plans: List<RenderPlan>, cancel: CancellationToken?, onlyNotes: Set<Long>?, progress: ((Float) -> Unit)?): RenderResult {
+        val errors = plans.flatMap { pl ->
+            pl.phonemes.filter { it.hasError && (onlyNotes == null || it.note.id in onlyNotes) }.map { "${it.note.lyric}: ${it.error}" }
+        }
+        val work = plans.map { pl ->
+            pl to (if (onlyNotes == null) pl.phrases else pl.phrases.map { ph -> ph.filter { it.note.id in onlyNotes } }.filter { it.isNotEmpty() })
+        }.filter { it.second.isNotEmpty() }
+        if (work.isEmpty()) return RenderResult(FloatArray(0), 0.0, 0, 0, errors)
+        val songStart = work.minOf { (_, phs) -> phs.minOf { it.first().positionMs - it.first().preutter } }
+        val songEnd = work.maxOf { (_, phs) -> phs.maxOf { ph -> ph.maxOf { it.endMs } } } + 500.0
+        val mix = MixBuffer(songStart, msToSample(songEnd - songStart))
+        val total = work.sumOf { it.second.size }
+        var fromCache = 0
+        var done = 0
+        for ((plan, phrases) in work) {
+            val trackGain = MusicMath.decibelToLinear(plan.track.volume)
+            val dyn = plan.track.dyn
+            val axis = plan.axis
+            val gain: (Double) -> Double = if (dyn.isEmpty) { _ -> trackGain }
+            else { ms -> trackGain * MusicMath.decibelToLinear(dyn.sample(axis.msPosToNonExactTickPos(ms))) }
+            for (phrase in phrases) {
+                cancel?.check()
+                val startMs = phrase.first().positionMs - phrase.first().preutter
+                val (audio, cached) = renderPhrase(plan, phrase, axis, cancel)
+                if (cached) fromCache++
+                mix.add(startMs, audio, gain)
+                done++
+                progress?.invoke(done.toFloat() / total)
+            }
+        }
+        mix.sanitize()
+        return RenderResult(mix.data, songStart, total - fromCache, fromCache, errors)
+    }
 
+    private fun msToSample(ms: Double) = Math.round(ms * 44.1).toInt()
 
     /** Renders a phrase; returns audio starting at (first phone position - its preutter). */
     fun renderPhrase(plan: RenderPlan, phrase: List<RPhoneme>, axis: TimeAxis, cancel: CancellationToken?): Pair<FloatArray, Boolean> {
@@ -200,6 +222,10 @@ class RenderEngine(
     }
 
     companion object {
+        /** 1/[divisor] of the maximum heap, at most [capMb] MB and at least 8 MB (cache budgets that fit small phones). */
+        fun heapShare(divisor: Int, capMb: Long): Long =
+            (Runtime.getRuntime().maxMemory() / divisor).coerceIn(8L * 1024 * 1024, capMb * 1024 * 1024)
+
         /** Sums several renders on a common timeline. */
         fun mix(results: List<RenderResult>): RenderResult {
             val nonEmpty = results.filter { it.samples.isNotEmpty() }
@@ -225,10 +251,15 @@ class RenderEngine(
             val pitches = FloatArray(n)
             // flat pitches: tone of the note under each point, holding the last tone across gaps
             var lastTone = (notes.firstOrNull { it.end > pitchStart } ?: notes.firstOrNull())?.tone ?: 60
+            // tone of the last (in position order) note covering each point; linear in song length
+            val cover = IntArray(n) { -1 }
+            for (note in notes) {
+                val s = Math.max(0, Math.ceil((note.position - pitchStart) / 5.0).toInt())
+                val e = Math.min(n - 1, Math.ceil((note.end - pitchStart) / 5.0).toInt() - 1)
+                for (i in s..e) cover[i] = note.tone
+            }
             for (i in 0 until n) {
-                val t = pitchStart + i * 5
-                val note = notes.lastOrNull { it.position <= t && t < it.end }
-                if (note != null) lastTone = note.tone
+                if (cover[i] >= 0) lastTone = cover[i]
                 pitches[i] = lastTone * 100f
             }
             // vibrato

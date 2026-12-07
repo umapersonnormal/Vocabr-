@@ -53,7 +53,7 @@ class LibraryScreen(val act: MainActivity, val pick: Boolean) {
             }
             list.addView(row, Ui.lp().apply { topMargin = Ui.dp(c, 8f) })
             app.io.execute {
-                val vb = try { app.loadVoicebank(id) } catch (e: Exception) { null }
+                val vb = try { app.loadVoicebank(id) } catch (e: Throwable) { null }
                 val bmp = vb?.avatarFile()?.let { try { BitmapFactory.decodeFile(it.path) } catch (e: Throwable) { null } }
                 val rep = vb?.let { PhoneticSystemDetector.analyze(it) }
                 app.runOnMain {

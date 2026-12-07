@@ -26,7 +26,8 @@ class AppState private constructor(val context: Context) {
     /** Pool for IO (imports, loading). */
     val io = Executors.newFixedThreadPool(2)
 
-    val sampleBank = SampleBank(96L * 1024 * 1024, File(context.cacheDir, "analysis"))
+    /** Caches scale with the heap the phone gives the app (see RenderEngine.heapShare). */
+    val sampleBank = SampleBank(RenderEngine.heapShare(6, 96), File(context.cacheDir, "analysis"))
     val engine = RenderEngine(sampleBank)
     private val voicebanks = ConcurrentHashMap<String, Voicebank>()
 

@@ -33,6 +33,14 @@ class MainActivity : Activity() {
     private var libraryPickMode = false
     private val autosaveTask = object : Runnable { override fun run() { ctl.autosave(); host.postDelayed(this, 20000) } }
 
+    /** The system is short of memory: drop the audio caches (they are rebuilt on demand) instead of being killed. */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (::app.isInitialized && level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            app.engine.clearCaches(); com.vocab.core.render.AudioTracks.clearCache()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
         super.onCreate(savedInstanceState)
@@ -207,7 +215,7 @@ class MainActivity : Activity() {
                     override fun isCancelled() = token.get()
                 })
                 app.runOnMain { dlg.dismiss(); afterImport(res.installedDirs.firstOrNull(), res.warnings) }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 app.runOnMain { dlg.dismiss(); if (e !is VoicebankInstaller.CancelledException) Ui.dialog(this).setTitle(t("import_failed")).setMessage(e.message ?: e.toString()).setPositiveButton(t("ok"), null).show() }
             } finally { tmp.delete() }
         }
@@ -244,7 +252,7 @@ class MainActivity : Activity() {
                 copy(rootId, dest)
                 val res = VoicebankInstaller(app.libraryDir).installFolder(dest)
                 app.runOnMain { dlg.dismiss(); afterImport(res.installedDirs.firstOrNull(), res.warnings) }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 app.runOnMain { dlg.dismiss(); if (e !is VoicebankInstaller.CancelledException) Ui.dialog(this).setTitle(t("import_failed")).setMessage(e.message ?: e.toString()).setPositiveButton(t("ok"), null).show() }
             } finally { staging.deleteRecursively() }
         }
@@ -299,7 +307,7 @@ class MainActivity : Activity() {
                     if (t.phonemizerId == null && t.voicebankId == ctl.voicebank?.id) t.phonemizerId = ctl.track.phonemizerId
                 }
                 app.runOnMain { ctl.load(p, null); ctl.beginEdit(); ctl.commit(false); showEditor() }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 app.runOnMain { Ui.toast(this, t("open_failed") + ": " + (e.message ?: "")) }
             }
         }
@@ -314,14 +322,11 @@ class MainActivity : Activity() {
             val rate = app.exportSampleRate; val bits = app.exportBits
             app.io.execute {
                 try {
-                    // start the file at the beginning of the timeline (0 ms)
-                    val lead = Math.round(res.startMs * 44.1).toInt()
-                    val buf = if (lead > 0) FloatArray(lead) + res.samples else res.samples.copyOfRange(minOf(-lead, res.samples.size), res.samples.size)
-                    val data = if (rate == 44100) buf else Resample.convert(buf, 44100, rate)
-                    contentResolver.openOutputStream(uri, "wt")!!.buffered(1 shl 16).use { out -> WavIO.write(out, data, rate, bits) }
+                    // the file starts at the beginning of the timeline (0 ms); streamed, no copy of the whole song
+                    contentResolver.openOutputStream(uri, "wt")!!.buffered(1 shl 16).use { out -> WavIO.writeTimeline(out, res.samples, res.startMs, rate, bits) }
                     app.runOnMain { dlg.dismiss(); Ui.toast(this, t("exported") + " (${rate} Hz, $bits bit)") }
-                } catch (e: Exception) {
-                    app.runOnMain { dlg.dismiss(); Ui.toast(this, t("export_failed") + ": " + e.message) }
+                } catch (e: Throwable) {
+                    app.runOnMain { dlg.dismiss(); Ui.toast(this, t("export_failed") + ": " + (e.message ?: e.javaClass.simpleName)) }
                 }
             }
         }

@@ -169,11 +169,13 @@ class PianoRollView(context: Context, val ctl: EditorController, val vp: Viewpor
             val i0 = ((tickAt(keysW) - startTick) / 5).toInt().coerceAtLeast(0)
             val i1 = ((tickAt(w) - startTick) / 5).toInt().coerceAtMost(pc.size - 1)
             val notes = ctl.notes
+            // notes are sorted by position: walk them with the curve instead of scanning all notes per point
             var ni = 0
+            var maxEnd = Int.MIN_VALUE
             for (i in i0..i1) {
                 val tick = startTick + i * 5
-                while (ni < notes.size && notes[ni].end < tick) ni++
-                val inNote = notes.any { it.position - 60 <= tick && tick < it.end }
+                while (ni < notes.size && notes[ni].position - 60 <= tick) { maxEnd = maxOf(maxEnd, notes[ni].end); ni++ }
+                val inNote = tick < maxEnd
                 if (!inNote) { started = false; continue }
                 val x = xOf(tick.toFloat())
                 val y = rulerH + (Viewport.MAX_TONE + 0.5f - pc[i] / 100f) * vp.keyH - vp.scrollY
@@ -494,9 +496,13 @@ class PianoRollView(context: Context, val ctl: EditorController, val vp: Viewpor
     private fun pitchHandles(): List<PitchHandle> {
         val axis = TimeAxis(ctl.project.bpm)
         val out = ArrayList<PitchHandle>()
-        for (n in ctl.notes) {
+        val notes = ctl.notes
+        val t0 = tickAt(keysW) - 960; val t1 = tickAt(width.toFloat()) + 960
+        for ((i, n) in notes.withIndex()) {
+            if (n.end < t0 || n.position > t1) continue  // off screen
             val auto = n.pitchAuto || n.pitchPoints.isEmpty()
-            val pts = com.vocab.core.render.RenderEngine.pitchPointsOf(n, prevAdjacent(n))
+            val prev = notes.getOrNull(i - 1)?.takeIf { it.end >= n.position - 1 }
+            val pts = com.vocab.core.render.RenderEngine.pitchPointsOf(n, prev)
             val startMs = axis.tickPosToMsPos(n.position)
             pts.forEachIndexed { i, pp -> out.add(PitchHandle(n, i, axis.msPosToNonExactTickPos(startMs + pp.x).toFloat(), n.tone + (pp.y / 10).toFloat(), auto)) }
         }

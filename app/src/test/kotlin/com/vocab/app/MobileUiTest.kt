@@ -308,4 +308,45 @@ class MobileUiTest {
         }
         I18n.setLanguage("pt-BR")
     }
+
+    /** A long song with many tracks and notes: open, render, edit/undo many times, draw the zoomed-out piano roll. */
+    @Test fun largeProject() {
+        I18n.setLanguage("pt-BR")
+        val act = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        SyntheticVoicebank.create(File(act.app.libraryDir, "synthetic-big"), "cv", 220.0, "Voz G")
+        val p = com.vocab.core.project.Project()
+        val lyrics = listOf("か", "さ", "た", "な", "ら", "ま", "あ", "い", "う", "え", "お")
+        for (k in 0 until 8) {
+            val t = if (k == 0) p.tracks[0] else p.addTrack()
+            t.voicebankId = "synthetic-big"; t.phonemizerId = "ja-cv"
+            var pos = 0
+            for (i in 0 until 800) {
+                val dur = if (i % 8 == 7) 480 else 360
+                p.addNote(t, pos, dur, 55 + (i * 7 + k * 3) % 17, lyrics[(i + k) % lyrics.size])
+                pos += dur + if (i % 16 == 15) 240 else 0
+            }
+        }
+        val f = File(act.app.projectsDir, "grande.vocab"); act.app.saveProject(p, f)
+        act.openProjectFile(f)
+        layout(act)
+        idleUntil(300000) { act.ctl.project.tracks.all { act.ctl.planOf(it) != null } && !act.ctl.rendering && act.ctl.audio != null }
+        val mix = act.ctl.audio!!
+        assertTrue("song ${mix.samples.size / 44100} s", mix.samples.size > 44100 * 300)
+        // many edits (each one snapshots the whole project for undo) and undo/redo
+        val rt = Runtime.getRuntime()
+        for (i in 0 until 60) { act.ctl.beginEdit(); act.ctl.notes[i * 10].tone += 1; act.ctl.commit() }
+        for (i in 0 until 30) act.ctl.undo()
+        for (i in 0 until 10) act.ctl.redo()
+        assertEquals(800, act.ctl.notes.size)
+        // zoomed out piano roll with the pitch curve and pitch handles
+        val roll = find(act.window.decorView) { it is PianoRollView } as PianoRollView
+        idleUntil(300000) { act.ctl.pitchCurve != null && act.ctl.project.tracks.all { act.ctl.planOf(it) != null } }
+        roll.vp.tickPerPx = 300f; roll.showPitch = true
+        roll.tool = PianoRollView.Tool.PITCH_POINTS
+        val t0 = System.nanoTime()
+        layout(act); shot(act.window.decorView, "07-large-project")
+        println("large project: draw ${(System.nanoTime() - t0) / 1e6} ms, heap used ${(rt.totalMemory() - rt.freeMemory()) / 1048576} MB")
+        idleUntil(300000) { !act.ctl.rendering }
+        act.ctl.cancelRender()
+    }
 }

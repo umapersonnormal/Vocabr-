@@ -21,6 +21,6 @@ dependencies {
 
 tasks.test {
     useJUnit()
-    maxHeapSize = "2g"
+    maxHeapSize = (project.findProperty("testHeap") as String?) ?: "2g"
     testLogging { events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }

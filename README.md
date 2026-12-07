@@ -59,6 +59,11 @@ quando o banco tem esse alias, como o Kasane Teto 単独音).
 Caches: análise de cada WAV (LRU por memória, f0 do YIN persistido no cache do app), saída de cada item do resampler
 e de cada frase (hash dos parâmetros) — editar uma nota re-renderiza só a frase afetada.
 
+Memória: cada frase é somada num único buffer da música assim que é renderizada (`MixBuffer`), em vez de um buffer por faixa;
+os caches ocupam uma fração do heap do aparelho (`RenderEngine.heapShare`) e são esvaziados quando o Android pede memória;
+o histórico de desfazer guarda cópias JSON compactas e comprimidas com limite de memória; a exportação WAV converte
+a taxa de amostragem em fluxo, sem copiar a música. `LargeProjectTest` (8 faixas × 800 notas, 5 min) roda com heap de 256 MB.
+
 ## Idiomas da interface
 
 Português (Brasil), English, 日本語, 简体中文, 한국어, Español, 繁體中文, Русский, Français, Deutsch, Bahasa Indonesia, Italiano, Polski e ไทย.

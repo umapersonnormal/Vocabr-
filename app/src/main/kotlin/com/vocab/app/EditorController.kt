@@ -63,9 +63,28 @@ class EditorController(val app: AppState) {
     val player = AudioPlayer()
     var clipboard: List<Note> = emptyList()
 
-    private val undoStack = ArrayDeque<Pair<String, Long>>()
-    private val redoStack = ArrayDeque<Pair<String, Long>>()
+    /** Undo/redo history: compressed compact-JSON snapshots, bounded by count and by memory. */
+    private val undoStack = ArrayDeque<Snapshot>()
+    private val redoStack = ArrayDeque<Snapshot>()
     private var pendingUndo: String? = null
+    private val historyBudget = com.vocab.core.render.RenderEngine.heapShare(16, 24)
+
+    private class Snapshot(val data: ByteArray, val activeId: Long) {
+        fun json(): String = java.util.zip.InflaterInputStream(data.inputStream()).use { it.readBytes() }.toString(Charsets.UTF_8)
+        companion object {
+            fun of(json: String, activeId: Long): Snapshot {
+                val bos = java.io.ByteArrayOutputStream(json.length / 8 + 64)
+                java.util.zip.DeflaterOutputStream(bos, java.util.zip.Deflater(java.util.zip.Deflater.BEST_SPEED)).use { it.write(json.toByteArray(Charsets.UTF_8)) }
+                return Snapshot(bos.toByteArray(), activeId)
+            }
+        }
+    }
+
+    private fun trimHistory() {
+        while (undoStack.size > 200) undoStack.removeFirst()
+        var used = undoStack.sumOf { it.data.size.toLong() } + redoStack.sumOf { it.data.size.toLong() }
+        while (used > historyBudget && undoStack.size > 1) used -= undoStack.removeFirst().data.size
+    }
     private var renderToken: CancellationToken? = null
     private var planRunnable: Runnable? = null
 
@@ -143,19 +162,19 @@ class EditorController(val app: AppState) {
                 File(app.autosaveFile.path + ".tmp").writeText(json)
                 File(app.autosaveFile.path + ".tmp").renameTo(app.autosaveFile)
                 File(app.autosaveFile.path + ".meta").writeText(meta)
-            } catch (e: Exception) { }
+            } catch (e: Throwable) { }
         }
     }
 
     // ---------------- editing ----------------
     /** Call before modifying the project; the snapshot is pushed to the undo stack on [commit]. */
-    fun beginEdit() { if (pendingUndo == null) pendingUndo = ProjectSerializer.toJson(project) }
+    fun beginEdit() { if (pendingUndo == null) pendingUndo = ProjectSerializer.toCompactJson(project) }
 
     fun commit(replan: Boolean = true) {
         val snap = pendingUndo
         if (snap != null) {
-            undoStack.addLast(snap to activeTrackId); if (undoStack.size > 200) undoStack.removeFirst()
             redoStack.clear(); pendingUndo = null
+            undoStack.addLast(Snapshot.of(snap, activeTrackId)); trimHistory()
         }
         project.tracks.forEach { it.sortNotes() }
         dirty = true; version++
@@ -170,21 +189,21 @@ class EditorController(val app: AppState) {
 
     fun undo() {
         val s = undoStack.removeLastOrNull() ?: return
-        redoStack.addLast(ProjectSerializer.toJson(project) to activeTrackId)
+        redoStack.addLast(Snapshot.of(ProjectSerializer.toCompactJson(project), activeTrackId))
         restore(s)
     }
 
     fun redo() {
         val s = redoStack.removeLastOrNull() ?: return
-        undoStack.addLast(ProjectSerializer.toJson(project) to activeTrackId)
+        undoStack.addLast(Snapshot.of(ProjectSerializer.toCompactJson(project), activeTrackId)); trimHistory()
         restore(s)
     }
 
-    private fun restore(state: Pair<String, Long>) {
-        val p = ProjectSerializer.fromJson(state.first)
+    private fun restore(state: Snapshot) {
+        val p = ProjectSerializer.fromJson(state.json())
         val oldBanks = project.tracks.associate { it.id to it.voicebankId }
         project = p
-        if (p.trackById(state.second) != null) activeTrackId = state.second
+        if (p.trackById(state.activeId) != null) activeTrackId = state.activeId
         else if (p.trackById(activeTrackId) == null) activeTrackId = p.tracks[0].id
         // voices: keep loaded ones, reload changed ones
         voicebanks.keys.retainAll(p.tracks.map { it.id }.toSet())
@@ -327,7 +346,7 @@ class EditorController(val app: AppState) {
         loading.add(t.id)
         notifyVoice()
         app.io.execute {
-            val vb = try { app.loadVoicebank(id) } catch (e: Exception) { null }
+            val vb = try { app.loadVoicebank(id) } catch (e: Throwable) { null }
             app.runOnMain {
                 loading.remove(t.id)
                 val cur = project.trackById(t.id)
@@ -357,14 +376,17 @@ class EditorController(val app: AppState) {
         app.main.postDelayed(r, delayMs)
     }
 
-    private class Job(val snapshot: Project, val banks: Map<Long, Voicebank?>, val activeId: Long)
+    /** A copy of the project for the render thread: serialized on the UI thread, parsed on first use (render thread). */
+    private class Job(json: String, val banks: Map<Long, Voicebank?>, val activeId: Long) {
+        val snapshot: Project by lazy { ProjectSerializer.fromJson(json) }
+    }
 
-    private fun snapshot() = Job(ProjectSerializer.fromJson(ProjectSerializer.toJson(project)), HashMap(voicebanks), activeTrackId)
+    private fun snapshot() = Job(ProjectSerializer.toCompactJson(project), HashMap(voicebanks), activeTrackId)
 
     private fun planAll(job: Job): List<RenderPlan> = job.snapshot.tracks.mapNotNull { t ->
         val vb = job.banks[t.id] ?: return@mapNotNull null
         if (t.notes.isEmpty()) return@mapNotNull null
-        try { RenderPlanner.plan(job.snapshot, t, vb, PhonemizerRegistry.create(t.phonemizerId)) } catch (e: Exception) { null }
+        try { RenderPlanner.plan(job.snapshot, t, vb, PhonemizerRegistry.create(t.phonemizerId)) } catch (e: Throwable) { null }
     }
 
     private fun runPlan() {
@@ -374,11 +396,20 @@ class EditorController(val app: AppState) {
         renderToken?.cancel()
         val token = CancellationToken()
         renderToken = token
-        val endTick = job.snapshot.endTick + 1920
         app.renderHandler.post {
+            if (token.cancelled) return@post
+            try { planAndRender(job, v, auto, token) } catch (e: Throwable) {
+                app.runOnMain { rendering = false; renderError = t("render_error") + ": " + (e.message ?: e.javaClass.simpleName); notifyRender() }
+            }
+        }
+    }
+
+    private fun planAndRender(job: Job, v: Int, auto: Boolean, token: CancellationToken) {
+        run {
+            val endTick = job.snapshot.endTick + 1920
             val axis = TimeAxis(job.snapshot.bpm)
             val active = job.snapshot.trackById(job.activeId) ?: job.snapshot.tracks[0]
-            val pitch = try { RenderEngine.computePitch(active, axis, -480, endTick) } catch (e: Exception) { null }
+            val pitch = try { RenderEngine.computePitch(active, axis, -480, endTick) } catch (e: Throwable) { null }
             val pls = planAll(job)
             app.runOnMain {
                 if (v != version) return@runOnMain
@@ -391,9 +422,13 @@ class EditorController(val app: AppState) {
     }
 
     private fun doRender(proj: Project, pls: List<RenderPlan>, v: Int, token: CancellationToken, then: ((RenderResult?) -> Unit)?) {
-        app.runOnMain { rendering = true; renderProgress = 0f; renderError = null; notifyRender() }
+        // the previous mix is outdated: let it be collected before the new one is allocated
+        app.runOnMain { rendering = true; renderProgress = 0f; renderError = null; if (audioVersion != v) audio = null; notifyRender() }
         try {
-            val res = com.vocab.core.render.AudioTracks.mix(proj, app.engine.renderProject(pls, token) { p -> app.runOnMain { renderProgress = p; notifyRender() } })
+            var shown = 0f
+            val res = com.vocab.core.render.AudioTracks.mix(proj, app.engine.renderProject(pls, token) { p ->
+                if (p - shown >= 0.01f || p >= 1f) { shown = p; app.runOnMain { renderProgress = p; notifyRender() } }
+            })
             app.runOnMain {
                 if (v == version || then != null) { audio = res; audioVersion = v }
                 rendering = false; renderProgress = 1f
@@ -419,9 +454,13 @@ class EditorController(val app: AppState) {
         renderToken?.cancel()
         val token = CancellationToken(); renderToken = token
         app.renderHandler.post {
-            val pls = planAll(job)
-            if (pls.isEmpty() && !hasAudio) { app.runOnMain { then(null) }; return@post }
-            doRender(job.snapshot, pls, v, token, then)
+            try {
+                val pls = planAll(job)
+                if (pls.isEmpty() && !hasAudio) { app.runOnMain { then(null) }; return@post }
+                doRender(job.snapshot, pls, v, token, then)
+            } catch (e: Throwable) {
+                app.runOnMain { rendering = false; renderError = t("render_error") + ": " + (e.message ?: e.javaClass.simpleName); notifyRender(); then(null) }
+            }
         }
     }
 
@@ -454,7 +493,7 @@ class EditorController(val app: AppState) {
                 val pl = RenderPlanner.plan(job.snapshot, t, vb, PhonemizerRegistry.create(t.phonemizerId))
                 val res = app.engine.render(pl, null, ids)
                 if (res.samples.isNotEmpty()) app.runOnMain { player.play(res.samples, res.startMs, res.startMs); notifyRender() }
-            } catch (e: Exception) { }
+            } catch (e: Throwable) { }
         }
     }
 }

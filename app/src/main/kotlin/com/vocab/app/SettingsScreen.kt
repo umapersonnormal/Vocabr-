@@ -47,19 +47,19 @@ class SettingsScreen(val act: MainActivity) {
             addView(Ui.button(c, "${t("default_lyric")}: ${app.defaultLyric}") {
                 Ui.prompt(c, t("default_lyric"), app.defaultLyric) { s -> if (s.isNotBlank()) app.defaultLyric = s.trim(); act.openSettings() }
             }, Ui.lp().apply { topMargin = Ui.dp(c, 8f) })
-            addView(Ui.button(c, t("clear_cache")) { app.engine.clearCaches(); app.sampleBank.clear(); Ui.toast(c, t("cache_cleared")) }, Ui.lp().apply { topMargin = Ui.dp(c, 8f) })
+            addView(Ui.button(c, t("clear_cache")) { app.engine.clearCaches(); app.sampleBank.clear(); com.vocab.core.render.AudioTracks.clearCache(); Ui.toast(c, t("cache_cleared")) }, Ui.lp().apply { topMargin = Ui.dp(c, 8f) })
             addView(Ui.section(c, t("about")))
             addView(Ui.text(c, t("about_text"), 12f, Theme.text3))
         }), Ui.lp(Ui.MATCH, 0, 1f))
     }
 
     companion object {
-        const val ABOUT = "Vocab 0.6.0 — sintetizador vocal UTAU para Android.\n\n" +
+        const val ABOUT = "Vocab 0.7.0 — sintetizador vocal UTAU para Android.\n\n" +
             "Contém código portado do OpenUtau (https://github.com/openutau/OpenUtau), licença MIT, Copyright (c) 2014 StAkira e colaboradores: " +
             "leitura de voicebanks (oto.ini, character.txt/yaml, prefix.map), phonemizers JA VCV, JA CVVC e EN Arpasing, cálculo de preutterance/overlap/envelope, " +
             "parâmetros de renderização (ResamplerItem) e wavtool (SharpWavtool). Dicionário CMUdict (Carnegie Mellon University, licença BSD).\n\n" +
             "Os voicebanks pertencem aos seus autores; respeite os termos de uso de cada banco."
-        const val ABOUT_EN = "Vocab 0.6.0 — UTAU vocal synthesizer for Android.\n\n" +
+        const val ABOUT_EN = "Vocab 0.7.0 — UTAU vocal synthesizer for Android.\n\n" +
             "Contains code ported from OpenUtau (https://github.com/openutau/OpenUtau), MIT license, Copyright (c) 2014 StAkira and contributors: " +
             "voicebank loading (oto.ini, character.txt/yaml, prefix.map), JA VCV, JA CVVC, EN Arpasing and EN ARPA+ phonemizers, preutterance/overlap/envelope " +
             "computation, render parameters (ResamplerItem) and wavtool (SharpWavtool). CMUdict dictionary (Carnegie Mellon University, BSD license).\n\n" +

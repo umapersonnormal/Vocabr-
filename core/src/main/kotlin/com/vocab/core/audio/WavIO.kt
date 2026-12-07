@@ -76,20 +76,25 @@ object WavIO {
         file.outputStream().buffered(1 shl 16).use { write(it, samples, sampleRate, bits) }
     }
 
-    fun write(out: OutputStream, samples: FloatArray, sampleRate: Int, bits: Int) {
+    fun write(out: OutputStream, samples: FloatArray, sampleRate: Int, bits: Int) = write(out, samples.size, sampleRate, bits) { samples[it] }
+
+    /** Streams [length] samples given by [sample] (no intermediate copy of the whole song). */
+    fun write(out: OutputStream, length: Int, sampleRate: Int, bits: Int, sample: (Int) -> Float) {
         require(bits == 16 || bits == 24 || bits == 32) { "bits deve ser 16, 24 ou 32" }
         val bytesPer = bits / 8
-        val dataLen = samples.size * bytesPer
+        val dataLen = length.toLong() * bytesPer
+        require(dataLen + 36 <= 0xFFFFFFFFL) { "WAV > 4 GB" }
         val h = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
-        h.put("RIFF".toByteArray(Charsets.ISO_8859_1)); h.putInt(36 + dataLen); h.put("WAVE".toByteArray(Charsets.ISO_8859_1))
+        h.put("RIFF".toByteArray(Charsets.ISO_8859_1)); h.putInt((36 + dataLen).toInt()); h.put("WAVE".toByteArray(Charsets.ISO_8859_1))
         h.put("fmt ".toByteArray(Charsets.ISO_8859_1)); h.putInt(16); h.putShort(1); h.putShort(1)
         h.putInt(sampleRate); h.putInt(sampleRate * bytesPer); h.putShort(bytesPer.toShort()); h.putShort(bits.toShort())
-        h.put("data".toByteArray(Charsets.ISO_8859_1)); h.putInt(dataLen)
+        h.put("data".toByteArray(Charsets.ISO_8859_1)); h.putInt(dataLen.toInt())
         out.write(h.array())
         val buf = ByteBuffer.allocate(8192 * bytesPer).order(ByteOrder.LITTLE_ENDIAN)
         var seed = 22222L
-        for (s0 in samples) {
-            var s = if (s0.isNaN() || s0.isInfinite()) 0f else s0
+        for (idx in 0 until length) {
+            val s0 = sample(idx)
+            val s = if (s0.isNaN() || s0.isInfinite()) 0f else s0
             when (bits) {
                 16 -> {
                     // TPDF dither
@@ -111,6 +116,21 @@ object WavIO {
         out.write(buf.array(), 0, buf.position())
     }
 
+    /**
+     * Writes a rendered mix as a WAV that starts at 0 ms of the timeline ([startMs] = timeline position of
+     * sample 0, at 44.1 kHz), converting to [sampleRate] on the fly.
+     */
+    fun writeTimeline(out: OutputStream, samples: FloatArray, startMs: Double, sampleRate: Int, bits: Int) {
+        val lead = Math.round(startMs * 44.1).toInt()
+        val len44 = maxOf(0, samples.size + lead)
+        val at44: (Int) -> Float = { i -> val k = i - lead; if (k in samples.indices) samples[k] else 0f }
+        if (sampleRate == SAMPLE_RATE) write(out, len44, sampleRate, bits, at44)
+        else {
+            val r = Resample.Converter(len44, SAMPLE_RATE, sampleRate, at44)
+            write(out, r.outLength, sampleRate, bits) { r.at(it) }
+        }
+    }
+
     fun toBytes(samples: FloatArray, sampleRate: Int, bits: Int): ByteArray =
         ByteArrayOutputStream().also { write(it, samples, sampleRate, bits) }.toByteArray()
 }
@@ -119,26 +139,31 @@ object WavIO {
 object Resample {
     fun convert(input: FloatArray, from: Int, to: Int): FloatArray {
         if (from == to || input.isEmpty()) return input.copyOf()
-        val ratio = to.toDouble() / from
-        val outLen = Math.floor(input.size * ratio).toInt()
-        val out = FloatArray(outLen)
-        val cutoff = minOf(1.0, ratio) * 0.95
-        val half = 16
-        val step = 1.0 / ratio
-        for (i in 0 until outLen) {
+        val c = Converter(input.size, from, to) { input[it] }
+        return FloatArray(c.outLength) { c.at(it) }
+    }
+
+    /** Computes output sample [at] on demand from an input given by index (inputs outside 0 until [inLength] are ignored). */
+    class Converter(private val inLength: Int, from: Int, to: Int, private val input: (Int) -> Float) {
+        private val ratio = to.toDouble() / from
+        val outLength = Math.floor(inLength * ratio).toInt()
+        private val cutoff = minOf(1.0, ratio) * 0.95
+        private val half = 16
+        private val step = 1.0 / ratio
+
+        fun at(i: Int): Float {
             val center = i * step
             val c = Math.floor(center).toInt()
             var acc = 0.0; var wsum = 0.0
             for (k in c - half + 1..c + half) {
-                if (k < 0 || k >= input.size) continue
+                if (k < 0 || k >= inLength) continue
                 val x = (center - k)
                 val sinc = if (Math.abs(x) < 1e-9) cutoff else sin(PI * x * cutoff) / (PI * x)
                 val wpos = (x / half + 1) / 2
                 val w = if (wpos < 0 || wpos > 1) 0.0 else 0.42 - 0.5 * Math.cos(2 * PI * wpos) + 0.08 * Math.cos(4 * PI * wpos)
-                acc += input[k] * sinc * w; wsum += sinc * w
+                acc += input(k) * sinc * w; wsum += sinc * w
             }
-            out[i] = (if (wsum != 0.0) acc / wsum * 1.0 else acc).toFloat()
+            return (if (wsum != 0.0) acc / wsum else acc).toFloat()
         }
-        return out
     }
 }

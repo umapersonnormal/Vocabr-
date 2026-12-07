@@ -20,6 +20,9 @@ object ProjectSerializer {
 
     fun toJson(p: Project): String = Json.write(toMap(p))
 
+    /** Same content without indentation (internal snapshots: undo history, render jobs). */
+    fun toCompactJson(p: Project): String = Json.write(toMap(p), indent = false)
+
     fun toMap(p: Project): Map<String, Any?> = linkedMapOf(
         "format" to FORMAT, "version" to VERSION,
         "name" to p.name, "bpm" to p.bpm, "beatPerBar" to p.beatPerBar, "beatUnit" to p.beatUnit,

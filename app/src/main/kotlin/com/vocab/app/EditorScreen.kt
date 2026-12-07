@@ -272,7 +272,7 @@ class EditorScreen(val act: MainActivity, val ctl: EditorController) : EditorCon
                     val plan = com.vocab.core.render.RenderPlanner.plan(p, vb, PhonemizerRegistry.create(p.tracks[0].phonemizerId))
                     val r = app.engine.render(plan)
                     if (r.samples.isNotEmpty()) app.runOnMain { ctl.player.play(r.samples, r.startMs, r.startMs) }
-                } catch (e: Exception) {}
+                } catch (e: Throwable) {}
             }
         } else ctl.previewNotes(setOf(n.id))
     }
