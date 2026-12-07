@@ -9,7 +9,7 @@ plugins {
  * Like the upstream Bazel build, MonitoringInstrumentation is compiled against the "hidden" stub of
  * ExposedInstrumentationApi while the "runtime" variant is the one packaged.
  */
-val androidJar = rootProject.file("third_party/android-34/android.jar")
+val androidJar = rootProject.file("third_party/android-36/android.jar")
 group = "androidx.test"
 version = "1.8.0"
 kotlin { jvmToolchain(21) }

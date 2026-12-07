@@ -46,11 +46,10 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         app = AppState.get(this)
         ctl = editorControllerFor(app)
-        window.statusBarColor = Theme.panel
-        window.navigationBarColor = Theme.panel
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        host = FrameLayout(this).apply { setBackgroundColor(Theme.bg) }
+        host = FrameLayout(this).apply { setBackgroundColor(Theme.panel) }  // visible only behind the system bars
         setContentView(host)
+        setupEdgeToEdge()
         val crashed = app.sessionLock.exists() && app.autosaveFile.exists()
         app.sessionLock.writeText(System.currentTimeMillis().toString())
         showHome()
@@ -68,24 +67,82 @@ class MainActivity : Activity() {
 
     override fun onPause() { super.onPause(); ctl.autosave(); ctl.player.stop() }
 
+    // The session lock marks "app in use": recovery is offered after a crash or a kill only when there were unsaved edits.
+    override fun onStart() { super.onStart(); try { app.sessionLock.writeText(System.currentTimeMillis().toString()) } catch (e: Exception) {} }
+    override fun onStop() { super.onStop(); if (!ctl.dirty) app.sessionLock.delete() }
+
+    /**
+     * Edge-to-edge (mandatory when targeting API 35+): the app draws behind the status/navigation bars and pads its
+     * content by the system bar, display cutout and keyboard insets; the bars show the panel colour behind them.
+     * Older versions keep the classic coloured bars.
+     */
+    private fun setupEdgeToEdge() {
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false)
+            @Suppress("DEPRECATION") run { window.statusBarColor = android.graphics.Color.TRANSPARENT; window.navigationBarColor = android.graphics.Color.TRANSPARENT }
+            if (android.os.Build.VERSION.SDK_INT >= 29) { window.isStatusBarContrastEnforced = false; window.isNavigationBarContrastEnforced = false }
+            window.decorView.setBackgroundColor(Theme.panel)
+            host.setOnApplyWindowInsetsListener { v, insets ->
+                val t = android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout() or android.view.WindowInsets.Type.ime()
+                val i = insets.getInsets(t)
+                v.setPadding(i.left, i.top, i.right, i.bottom)
+                android.view.WindowInsets.CONSUMED
+            }
+            host.requestApplyInsets()
+        } else {
+            @Suppress("DEPRECATION") run { window.statusBarColor = Theme.panel; window.navigationBarColor = Theme.panel }
+        }
+    }
+
+    /**
+     * Back navigation. From API 33 (and always when targeting API 36, where onBackPressed is no longer called) back
+     * goes through OnBackInvokedCallback; the callback is registered only away from the home screen, so on the home
+     * screen the system performs (and animates) "back to home" itself.
+     */
+    private var backCallback: Any? = null
+    /** For tests: the registered back callback (API 33+), null on the home screen. */
+    internal val backCallbackForTest: android.window.OnBackInvokedCallback? get() = backCallback as android.window.OnBackInvokedCallback?
+    val currentScreen: String get() = screen
+
+    private fun updateBackCallback() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return
+        val d = onBackInvokedDispatcher
+        if (screen != "home" && backCallback == null) {
+            val cb = android.window.OnBackInvokedCallback { handleBack() }
+            d.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb)
+            backCallback = cb
+        } else if (screen == "home" && backCallback != null) {
+            d.unregisterOnBackInvokedCallback(backCallback as android.window.OnBackInvokedCallback)
+            backCallback = null
+        }
+    }
+
+    /** Back inside the app; returns false when there is nothing to go back to (home screen). */
+    fun handleBack(): Boolean {
+        when (screen) {
+            "editor" -> if (editor?.onBack() != true) leaveEditor()
+            "library", "settings" -> if (editor != null && (screen == "settings" || libraryPickMode)) showEditor() else showHome()
+            else -> return false
+        }
+        return true
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         host.removeCallbacks(autosaveTask)
         if (isFinishing) { if (!ctl.dirty) app.sessionLock.delete() }
     }
 
+    /** Android 12 and older (and API 33+ devices if the callback is not registered): classic back key. */
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        when (screen) {
-            "editor" -> if (editor?.onBack() != true) leaveEditor()
-            "library", "settings" -> if (editor != null && (screen == "settings" || libraryPickMode)) showEditor() else showHome()
-            else -> { if (ctl.dirty) ctl.autosave() else app.sessionLock.delete(); @Suppress("DEPRECATION") super.onBackPressed() }
-        }
+        if (!handleBack()) { if (ctl.dirty) ctl.autosave(); @Suppress("DEPRECATION") super.onBackPressed() }
     }
 
     // ---------------- navigation ----------------
     private fun setScreen(v: View, name: String) {
         host.removeAllViews(); host.addView(v, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH)); screen = name
+        updateBackCallback()
     }
 
     fun showHome() {

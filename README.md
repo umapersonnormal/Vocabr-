@@ -79,8 +79,27 @@ tools/fetch-build-tools.sh          # android.jar (API 34) e r8lib.jar (D8 ofici
 LC_ALL=C.UTF-8 gradle :core:test    # testes do motor
 LC_ALL=C.UTF-8 gradle :app:assembleApk
 # APK: app/build/outputs/apk/vocab-0.1.0.apk
-tools/fetch-test-deps.sh && LC_ALL=C.UTF-8 gradle :app:test   # testes de UI com Robolectric
+tools/fetch-test-deps.sh && LC_ALL=C.UTF-8 gradle :app:test   # testes de UI com Robolectric (Android 16 / SDK 36)
+LC_ALL=C.UTF-8 gradle :app:verifyAab   # App Bundle para o Google Play + verificação
+# AAB: app/build/outputs/bundle/vocab-<versão>.aab
 ```
+
+### Google Play (App Bundle, API 36)
+
+O app mira o Android 16 (`targetSdk 36`): desenha de ponta a ponta (edge-to-edge) com espaçamento pelas barras do
+sistema, recorte da câmera e teclado, e usa `OnBackInvokedCallback` para o gesto de voltar (voltar preditivo).
+
+`:app:bundleAab` gera o `.aab` com o mesmo manifesto, recursos, dex e recursos Java do APK: o manifesto e a tabela de
+recursos são gravados no formato protobuf do aapt2 (`buildSrc/AabPackager.kt`) e o bundle é assinado com a **chave de
+upload** via `jarsigner`. `:app:verifyAab` decodifica o bundle com os esquemas oficiais (`Resources.proto` do aapt2 e
+`config.proto` do bundletool, em `buildSrc/src/main/resources/proto`) e confere tudo contra o APK.
+O workflow `.github/workflows/android-bundle.yml` também roda o `bundletool validate`/`build-apks` do Google e abre o app
+num emulador Android 16.
+
+Chave de upload: `-Pvocab.uploadKeystore=arquivo.p12` + `-Pvocab.uploadKeystorePassword=...` (ou `VOCAB_UPLOAD_PASSWORD`).
+Sem isso, `~/.vocab/vocab-upload.p12` é criada no primeiro uso, com a senha em `~/.vocab/vocab-upload.password`.
+Guarde arquivo e senha: toda atualização enviada ao Play precisa da mesma chave de upload (se ela se perder, o Play
+permite pedir a troca da chave de upload; a chave de assinatura do app fica com o Google, via Play App Signing).
 
 Por que sem Android Gradle Plugin: no ambiente de desenvolvimento o host de download do Android SDK/Google Maven
 estava bloqueado. O APK é montado por `buildSrc/ApkPackager.kt`: Kotlin compilado contra `android.jar`, D8 oficial,

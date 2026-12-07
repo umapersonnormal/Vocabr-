@@ -7,7 +7,8 @@ import java.nio.ByteOrder
  * Written from the public format definitions in AOSP frameworks/base/libs/androidfw/include/androidfw/ResourceTypes.h.
  */
 class AxmlElement(val name: String) {
-    class Attr(val androidNs: Boolean, val name: String, val resId: Int, val type: Int, val data: Int, val raw: String?)
+    /** [raw] is the string value; [text] is the source form of a compiled value (used by the proto manifest of an App Bundle). */
+    class Attr(val androidNs: Boolean, val name: String, val resId: Int, val type: Int, val data: Int, val raw: String?, val text: String? = null)
     val attrs = ArrayList<Attr>()
     val children = ArrayList<AxmlElement>()
 
@@ -15,7 +16,7 @@ class AxmlElement(val name: String) {
     fun int(name: String, value: Int) = apply { attrs.add(Attr(true, name, 0, TYPE_INT_DEC, value, null)) }
     fun hex(name: String, value: Int) = apply { attrs.add(Attr(true, name, 0, TYPE_INT_HEX, value, null)) }
     fun bool(name: String, value: Boolean) = apply { attrs.add(Attr(true, name, 0, TYPE_INT_BOOLEAN, if (value) -1 else 0, null)) }
-    fun ref(name: String, id: Int) = apply { attrs.add(Attr(true, name, 0, TYPE_REFERENCE, id, null)) }
+    fun ref(name: String, id: Int, text: String) = apply { attrs.add(Attr(true, name, 0, TYPE_REFERENCE, id, null, text)) }
     fun child(name: String, block: AxmlElement.() -> Unit = {}): AxmlElement = AxmlElement(name).also { it.block(); children.add(it) }
 
     companion object {

@@ -32,26 +32,32 @@ object ApkPackager {
         return { name -> c.getField(name).getInt(null) }
     }
 
-    fun buildUnsigned(input: Input, out: File) {
-        val attr = androidIds(input.androidJar, "attr")
+    fun attrIds(input: Input) = androidIds(input.androidJar, "attr")
+
+    /** The app's resources (shared by the APK resources.arsc and the App Bundle resources.pb). */
+    fun resources(input: Input) = listOf(
+        ArscWriter.Res("drawable", "ic_launcher", "res/drawable/ic_launcher.png"),
+        ArscWriter.Res("string", "app_name", input.appLabel),
+    )
+
+    /** The manifest (single definition, encoded as binary XML for the APK and as protobuf XML for the App Bundle). */
+    fun manifest(input: Input, resIds: Map<String, Int>): AxmlElement {
         val style = androidIds(input.androidJar, "style")
-        val (arsc, resIds) = ArscWriter.write(input.packageName, listOf(
-            ArscWriter.Res("drawable", "ic_launcher", "res/drawable/ic_launcher.png"),
-            ArscWriter.Res("string", "app_name", input.appLabel),
-        ))
-        val manifest = AxmlElement("manifest").apply {
+        return AxmlElement("manifest").apply {
             str("package", input.packageName, android = false)
             int("versionCode", input.versionCode)
             str("versionName", input.versionName)
             child("uses-sdk") { int("minSdkVersion", input.minSdk); int("targetSdkVersion", input.targetSdk) }
             child("application") {
-                ref("label", resIds["string/app_name"]!!)
-                ref("icon", resIds["drawable/ic_launcher"]!!)
-                ref("theme", style("Theme_Material_NoActionBar"))
+                ref("label", resIds["string/app_name"]!!, "@string/app_name")
+                ref("icon", resIds["drawable/ic_launcher"]!!, "@drawable/ic_launcher")
+                ref("theme", style("Theme_Material_NoActionBar"), "@android:style/Theme.Material.NoActionBar")
                 bool("hardwareAccelerated", true)
                 bool("largeHeap", true)
                 bool("allowBackup", false)
                 bool("supportsRtl", true)
+                // back navigation through OnBackInvokedCallback (predictive back, required behaviour when targeting API 36)
+                bool("enableOnBackInvokedCallback", true)
                 child("activity") {
                     str("name", input.mainActivity)
                     bool("exported", true)
@@ -65,6 +71,12 @@ object ApkPackager {
                 }
             }
         }
+    }
+
+    fun buildUnsigned(input: Input, out: File) {
+        val attr = attrIds(input)
+        val (arsc, resIds) = ArscWriter.write(input.packageName, resources(input))
+        val manifest = manifest(input, resIds)
         val axml = AndroidBinaryXml.encode(manifest, attr)
         out.parentFile.mkdirs()
         val counter = CountingStream(out.outputStream().buffered())
@@ -87,15 +99,20 @@ object ApkPackager {
             stored("resources.arsc", arsc)
             stored("res/drawable/ic_launcher.png", input.iconPng.readBytes())
             input.dexDir.listFiles { f -> f.name.endsWith(".dex") }!!.sortedBy { it.name }.forEach { deflated(it.name, it.readBytes()) }
-            val seen = HashSet<String>()
-            for (jar in input.javaResourceJars) {
-                ZipFile(jar).use { z ->
-                    for (e in z.entries()) {
-                        if (e.isDirectory || e.name.endsWith(".class") || e.name.startsWith("META-INF/")) continue
-                        if (e.name.endsWith(".kotlin_builtins") || e.name == "module-info.class") continue
-                        if (!seen.add(e.name)) continue
-                        deflated(e.name, z.getInputStream(e).readBytes())
-                    }
+            javaResources(input) { name, data -> deflated(name, data) }
+        }
+    }
+
+    /** Non-class files of the app and library jars (i18n tables, dictionaries, G2P models...), first occurrence wins. */
+    fun javaResources(input: Input, sink: (String, ByteArray) -> Unit) {
+        val seen = HashSet<String>()
+        for (jar in input.javaResourceJars) {
+            ZipFile(jar).use { z ->
+                for (e in z.entries()) {
+                    if (e.isDirectory || e.name.endsWith(".class") || e.name.startsWith("META-INF/")) continue
+                    if (e.name.endsWith(".kotlin_builtins") || e.name == "module-info.class") continue
+                    if (!seen.add(e.name)) continue
+                    sink(e.name, z.getInputStream(e).readBytes())
                 }
             }
         }
@@ -109,12 +126,14 @@ object ApkPackager {
         override fun close() = out.close()
     }
 
-    fun ensureKeystore(ks: File, password: String) {
+    fun ensureKeystore(ks: File, password: String, alias: String = "vocab", cn: String = "Vocab") {
         if (ks.isFile) return
         ks.parentFile.mkdirs()
-        val p = ProcessBuilder("keytool", "-genkeypair", "-keystore", ks.path, "-storetype", "PKCS12", "-storepass", password,
-            "-keypass", password, "-alias", "vocab", "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000",
-            "-dname", "CN=Vocab, O=Vocab, C=BR").inheritIO().start()
+        val pb = ProcessBuilder("keytool", "-genkeypair", "-keystore", ks.path, "-storetype", "PKCS12", "-storepass:env", "VOCAB_KS_PW",
+            "-keypass:env", "VOCAB_KS_PW", "-alias", alias, "-keyalg", "RSA", "-keysize", "4096", "-validity", "10000",
+            "-dname", "CN=$cn, O=Vocab, C=BR").inheritIO()
+        pb.environment()["VOCAB_KS_PW"] = password
+        val p = pb.start()
         if (p.waitFor() != 0) throw RuntimeException("keytool falhou")
     }
 

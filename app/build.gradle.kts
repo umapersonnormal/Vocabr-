@@ -1,3 +1,4 @@
+import java.security.SecureRandom
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -6,16 +7,16 @@ plugins {
 
 /*
  * Android app module built without the Android Gradle Plugin (the Android SDK download host is not reachable
- * in the build environment). Kotlin sources are compiled against the platform android.jar (API 34), dexed with
+ * in the build environment). Kotlin sources are compiled against the platform android.jar (API 36), dexed with
  * the official D8 (r8lib.jar from Google's R8 release bucket), and packaged/signed by buildSrc/ApkPackager
  * (binary manifest + resources.arsc writer, apksig v1+v2 signing). Run tools/fetch-build-tools.sh first.
  */
-val androidJar = rootProject.file("third_party/android-34/android.jar")
+val androidJar = rootProject.file("third_party/android-36/android.jar")
 val r8Jar = rootProject.file("third_party/r8/r8lib.jar")
-val appVersionCode = 7
-val appVersionName = "0.7.0"
+val appVersionCode = 8
+val appVersionName = "0.8.0"
 val minSdk = 26
-val targetSdk = 34
+val targetSdk = 36
 
 kotlin {
     jvmToolchain(21)
@@ -89,6 +90,60 @@ val packageApk by tasks.registering {
         val ks = File((project.findProperty("vocab.keystore") as String?) ?: (System.getProperty("user.home") + "/.vocab/vocab-signing.p12"))
         ApkPackager.ensureKeystore(ks, pw)
         ApkPackager.sign(unsigned.get().asFile, signed.get().asFile, ks, pw, minSdk)
+    }
+}
+
+/*
+ * Android App Bundle for Google Play, signed with the upload key. The upload key is the developer's own:
+ * -Pvocab.uploadKeystore=/path/upload.p12 and the password in -Pvocab.uploadKeystorePassword or VOCAB_UPLOAD_PASSWORD.
+ * Without them, ~/.vocab/vocab-upload.p12 is used (created on first use, password in ~/.vocab/vocab-upload.password).
+ * Keep that file and password safe: every update sent to Play must be signed with the same upload key.
+ */
+val bundleAab by tasks.registering {
+    group = "android"
+    dependsOn(dex)
+    val aab = layout.buildDirectory.file("outputs/bundle/vocab-$appVersionName.aab")
+    inputs.files(dex, configurations.runtimeClasspath, file("src/main/res/ic_launcher.png"))
+    outputs.file(aab)
+    doLast {
+        val input = ApkPackager.Input(
+            androidJar, "com.vocab.app", appVersionCode, appVersionName, minSdk, targetSdk,
+            layout.buildDirectory.dir("dex").get().asFile, file("src/main/res/ic_launcher.png"), "Vocab",
+            listOf(appJar.get().archiveFile.get().asFile) + configurations.runtimeClasspath.get().files.filter { it.name.endsWith(".jar") },
+            "com.vocab.app.MainActivity",
+        )
+        val out = aab.get().asFile
+        AabPackager.build(input, out)
+        val home = File(System.getProperty("user.home"), ".vocab")
+        val ks = File((project.findProperty("vocab.uploadKeystore") as String?) ?: File(home, "vocab-upload.p12").path)
+        val pwFile = File(home, "vocab-upload.password")
+        val pw = (project.findProperty("vocab.uploadKeystorePassword") as String?) ?: System.getenv("VOCAB_UPLOAD_PASSWORD")
+            ?: pwFile.takeIf { it.isFile }?.readText()?.trim()
+            ?: run {
+                check(!ks.isFile) { "Senha da chave de upload ausente: use -Pvocab.uploadKeystorePassword ou VOCAB_UPLOAD_PASSWORD" }
+                val r = SecureRandom()
+                val p = (1..24).map { "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"[r.nextInt(56)] }.joinToString("")
+                home.mkdirs(); pwFile.writeText(p); pwFile.setReadable(false, false); pwFile.setReadable(true, true); p
+            }
+        ApkPackager.ensureKeystore(ks, pw, alias = "upload", cn = "Vocab upload key")
+        AabPackager.sign(out, ks, pw, "upload")
+    }
+}
+
+/** Decodes the bundle with the official .proto schemas and compares it with the APK (see buildSrc/AabVerifier). */
+val verifyAab by tasks.registering {
+    group = "verification"
+    dependsOn(bundleAab, packageApk)
+    doLast {
+        val input = ApkPackager.Input(
+            androidJar, "com.vocab.app", appVersionCode, appVersionName, minSdk, targetSdk,
+            layout.buildDirectory.dir("dex").get().asFile, file("src/main/res/ic_launcher.png"), "Vocab", emptyList(), "com.vocab.app.MainActivity",
+        )
+        val res = ApkPackager.resources(input)
+        val (_, ids) = ArscWriter.write(input.packageName, res)
+        AabVerifier.verify(layout.buildDirectory.file("outputs/bundle/vocab-$appVersionName.aab").get().asFile,
+            ApkPackager.manifest(input, ids), ApkPackager.attrIds(input), res, ids,
+            layout.buildDirectory.file("outputs/apk/vocab-$appVersionName.apk").get().asFile)
     }
 }
 

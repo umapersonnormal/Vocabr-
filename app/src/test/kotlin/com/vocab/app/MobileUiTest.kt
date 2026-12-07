@@ -25,7 +25,7 @@ import java.io.File
  * editor, touch editing in the piano roll, phonemization and background rendering, and screenshots.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, sdk = [34], qualifiers = "w411dp-h891dp-xxhdpi")
+@Config(manifest = Config.NONE, sdk = [36], qualifiers = "w411dp-h891dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MobileUiTest {
     private fun idleUntil(timeoutMs: Long = 20000, cond: () -> Boolean) {
@@ -348,5 +348,35 @@ class MobileUiTest {
         println("large project: draw ${(System.nanoTime() - t0) / 1e6} ms, heap used ${(rt.totalMemory() - rt.freeMemory()) / 1048576} MB")
         idleUntil(300000) { !act.ctl.rendering }
         act.ctl.cancelRender()
+    }
+
+    /** API 36: back goes through OnBackInvokedCallback (onBackPressed is not called) and the app is laid out edge-to-edge. */
+    @Test fun backNavigationAndEdgeToEdge() {
+        I18n.setLanguage("pt-BR")
+        val act = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        assertEquals("home", act.currentScreen)
+        assertNull("home: the system handles back (back to launcher)", act.backCallbackForTest)
+        act.openSettings()
+        assertEquals("settings", act.currentScreen)
+        act.backCallbackForTest!!.onBackInvoked()
+        assertEquals("home", act.currentScreen)
+        assertNull(act.backCallbackForTest)
+        act.newProject()
+        assertEquals("editor", act.currentScreen)
+        act.openSettings(); act.backCallbackForTest!!.onBackInvoked()
+        assertEquals("editor", act.currentScreen)
+        act.backCallbackForTest!!.onBackInvoked()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("home", act.currentScreen)
+        // system bar / cutout / keyboard insets become padding of the content
+        val host = act.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+        val ins = android.view.WindowInsets.Builder()
+            .setInsets(android.view.WindowInsets.Type.statusBars(), android.graphics.Insets.of(0, 72, 0, 0))
+            .setInsets(android.view.WindowInsets.Type.navigationBars(), android.graphics.Insets.of(0, 0, 0, 48))
+            .setInsets(android.view.WindowInsets.Type.ime(), android.graphics.Insets.of(0, 0, 0, 600))
+            .build()
+        host.dispatchApplyWindowInsets(ins)
+        assertEquals(72, host.paddingTop); assertEquals(600, host.paddingBottom)
+        layout(act); shot(act.window.decorView, "08-edge-to-edge")
     }
 }

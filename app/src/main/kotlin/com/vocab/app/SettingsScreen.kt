@@ -11,7 +11,7 @@ class SettingsScreen(val act: MainActivity) {
         setBackgroundColor(Theme.bg)
         addView(Ui.horizontal(c, Ui.dp(c, 6f)) {
             setBackgroundColor(Theme.panel)
-            addView(Ui.iconButton(c, Icon.BACK, t("close")) { @Suppress("DEPRECATION") act.onBackPressed() })
+            addView(Ui.iconButton(c, Icon.BACK, t("close")) { act.handleBack() })
             addView(Ui.title(c, t("settings")), Ui.lp(0, Ui.WRAP, 1f))
         })
         addView(Ui.scroll(c, Ui.vertical(c, Ui.dp(c, 16f)) {
@@ -54,12 +54,12 @@ class SettingsScreen(val act: MainActivity) {
     }
 
     companion object {
-        const val ABOUT = "Vocab 0.7.0 — sintetizador vocal UTAU para Android.\n\n" +
+        const val ABOUT = "Vocab 0.8.0 — sintetizador vocal UTAU para Android.\n\n" +
             "Contém código portado do OpenUtau (https://github.com/openutau/OpenUtau), licença MIT, Copyright (c) 2014 StAkira e colaboradores: " +
             "leitura de voicebanks (oto.ini, character.txt/yaml, prefix.map), phonemizers JA VCV, JA CVVC e EN Arpasing, cálculo de preutterance/overlap/envelope, " +
             "parâmetros de renderização (ResamplerItem) e wavtool (SharpWavtool). Dicionário CMUdict (Carnegie Mellon University, licença BSD).\n\n" +
             "Os voicebanks pertencem aos seus autores; respeite os termos de uso de cada banco."
-        const val ABOUT_EN = "Vocab 0.7.0 — UTAU vocal synthesizer for Android.\n\n" +
+        const val ABOUT_EN = "Vocab 0.8.0 — UTAU vocal synthesizer for Android.\n\n" +
             "Contains code ported from OpenUtau (https://github.com/openutau/OpenUtau), MIT license, Copyright (c) 2014 StAkira and contributors: " +
             "voicebank loading (oto.ini, character.txt/yaml, prefix.map), JA VCV, JA CVVC, EN Arpasing and EN ARPA+ phonemizers, preutterance/overlap/envelope " +
             "computation, render parameters (ResamplerItem) and wavtool (SharpWavtool). CMUdict dictionary (Carnegie Mellon University, BSD license).\n\n" +

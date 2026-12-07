@@ -21,7 +21,7 @@ class LibraryScreen(val act: MainActivity, val pick: Boolean) {
         setBackgroundColor(Theme.bg)
         addView(Ui.horizontal(c, Ui.dp(c, 6f)) {
             setBackgroundColor(Theme.panel)
-            addView(Ui.iconButton(c, Icon.BACK, t("close")) { @Suppress("DEPRECATION") act.onBackPressed() })
+            addView(Ui.iconButton(c, Icon.BACK, t("close")) { act.handleBack() })
             addView(Ui.title(c, t("library")), Ui.lp(0, Ui.WRAP, 1f))
         })
         addView(Ui.horizontal(c, Ui.dp(c, 12f)) {
